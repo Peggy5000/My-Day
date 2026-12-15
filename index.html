@@ -217,14 +217,22 @@ async function dosesToday() {
   }
   return list.sort((a, b) => a.time.localeCompare(b.time) || a.med.name.localeCompare(b.med.name));
 }
+const SKIP_REASONS = ['Blood pressure too low', 'Felt sick', 'Ran out of pills', 'Doctor said to skip', 'Missed it'];
 function doseCard(d) {
   const now = localParts().time;
   const late = !d.taken && now > d.time;
-  return `<div class="card ${d.taken ? 'done' : late ? 'warn' : ''}"><div class="main">
+  const skipped = d.taken && d.taken.status === 'skipped';
+  const right = !d.taken
+    ? `<div class="row"><button class="btn go" data-take="${d.med.id}" data-time="${d.time}">I took it</button>
+       <button class="btn ghost" data-skip="${d.med.id}" data-time="${d.time}">Didn't take</button></div>`
+    : skipped
+    ? `<div><b style="color:var(--amber)">✘ Didn't take</b>${d.taken.skip_reason ? ` <span class="muted">(${esc(d.taken.skip_reason)})</span>` : ''} <button class="btn small ghost" data-undo="${d.taken.id}">Undo</button></div>`
+    : `<div class="ok">✔ Taken at ${tsTime(d.taken.taken_at)} <button class="btn small ghost" data-undo="${d.taken.id}">Undo</button></div>`;
+  return `<div class="card ${skipped ? 'warn' : d.taken ? 'done' : late ? 'warn' : ''}"><div class="main">
       <div class="t">${esc(d.med.name)} <span class="muted">${esc(d.med.dose || '')}</span></div>
-      <div class="s">${fmtTime(d.time)}${d.med.instructions ? ' · ' + esc(d.med.instructions) : ''}</div>${d.med.end_date ? `<div class="s"><b>${courseNote(d.med)}</b></div>` : ''}</div>
-      ${d.taken ? `<div class="ok">✔ Taken at ${tsTime(d.taken.taken_at)} <button class="btn small ghost" data-undo="${d.taken.id}">Undo</button></div>`
-                : `<button class="btn go" data-take="${d.med.id}" data-time="${d.time}">I took it</button>`}
+      <div class="s">${fmtTime(d.time)}${d.med.instructions ? ' · ' + esc(d.med.instructions) : ''}</div>${d.med.end_date ? `<div class="s"><b>${courseNote(d.med)}</b></div>` : ''}
+      <div id="skip-${d.med.id}-${d.time.replace(':','')}"></div></div>
+      ${right}
     </div>`;
 }
 function wireDoses() {
@@ -233,8 +241,23 @@ function wireDoses() {
     await q(sb.from('med_doses').insert({ medication_id: Number(b.dataset.take), dose_date: today(), dose_time: b.dataset.time, recorded_by: me.email }));
     toast('Saved. Thank you!'); render();
   });
+  on('[data-skip]', 'click', e => {
+    const b = e.currentTarget, id = Number(b.dataset.skip), time = b.dataset.time;
+    const box = document.getElementById(`skip-${id}-${time.replace(':','')}`);
+    box.innerHTML = `<div class="panel" style="margin:0.6rem 0 0"><b>Why not?</b>
+      <div class="row" style="margin:0.5rem 0">${SKIP_REASONS.map(r => `<button class="btn ghost small" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+      <label class="f">Or write a reason<input type="text" id="skiptxt-${id}" placeholder="For example: blood pressure was 95/60"></label>
+      <div class="row"><button class="btn pri" id="skipsave-${id}">Save</button><button class="btn ghost" id="skipcancel-${id}">Cancel</button></div></div>`;
+    const inp = document.getElementById('skiptxt-' + id);
+    box.querySelectorAll('[data-reason]').forEach(x => x.onclick = () => { inp.value = x.dataset.reason; });
+    document.getElementById('skipcancel-' + id).onclick = () => box.innerHTML = '';
+    document.getElementById('skipsave-' + id).onclick = async () => {
+      await q(sb.from('med_doses').insert({ medication_id: id, dose_date: today(), dose_time: time, status: 'skipped', skip_reason: inp.value.trim() || null, recorded_by: me.email }));
+      toast('Saved. The family has been told.'); render();
+    };
+  });
   on('[data-undo]', 'click', async e => {
-    if (!confirm('Mark this as NOT taken?')) return;
+    if (!confirm('Undo this?')) return;
     await q(sb.from('med_doses').delete().eq('id', Number(e.currentTarget.dataset.undo))); render();
   });
 }
@@ -272,7 +295,7 @@ function wireBills() {
   on('[data-prob]', 'click', async e => {
     const note = prompt('What looks wrong? (optional)') ?? '';
     await q(sb.rpc('record_bill_payment', { p_bill_id: Number(e.currentTarget.dataset.prob), p_status: 'problem', p_note: note }));
-    toast('Noted. Reign will see this.'); render();
+    toast('Noted. The family will see this.'); render();
   });
 }
 const KIND_ICON = { appointment: '🩺', social: '🎉', other: '📌' };
@@ -402,7 +425,9 @@ async function rMeds() {
     const items = [];
     for (const m of meds.filter(m => m.active && inRange(m, d))) for (const tm of m.times || []) {
       const hit = hist.find(h => h.medication_id === m.id && h.dose_date === d && h.dose_time === tm);
-      items.push(`${hit ? '✔' : '✘'} ${esc(m.name)} ${fmtTime(tm.slice(0,5))}${hit ? '' : ' (not marked)'}`);
+      items.push(!hit ? `✘ ${esc(m.name)} ${fmtTime(tm.slice(0,5))} <span style="color:var(--red)">(not marked)</span>`
+        : hit.status === 'skipped' ? `✘ ${esc(m.name)} ${fmtTime(tm.slice(0,5))} <span style="color:var(--amber)">(didn't take${hit.skip_reason ? ': ' + esc(hit.skip_reason) : ''})</span>`
+        : `✔ ${esc(m.name)} ${fmtTime(tm.slice(0,5))}`);
     }
     return `<tr><td><b>${relDay(d)}</b></td><td>${items.join('<br>') || '—'}</td></tr>`;
   }).join('');
