@@ -213,7 +213,7 @@ function drawTabs() {
 window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k && k !== tab) { tab = k; drawTabs(); render(); } });
 function busy() {
   if (document.querySelector('input:focus, textarea:focus, select:focus')) return true;
-  if ([...$app.querySelectorAll('[id^="form-"], [id^="mealform-"], [id^="skip-"]')].some(el => el.children.length)) return true;
+  if ([...$app.querySelectorAll('[id^="form-"], [id^="mealform-"], [id^="skip-"], [id^="billform-"]')].some(el => el.children.length)) return true;
   if ($app.querySelector('details.panel[open], details.family[open]')) return true;
   return [...$app.querySelectorAll('input, textarea')].some(el => el.type !== 'checkbox' && el.type !== 'search' && el.value && !el.defaultValue);
 }
@@ -301,6 +301,11 @@ function billState(b) {
   if (b.next_due <= warn) return 'soon';
   return 'ok';
 }
+let lastPaid = {};
+async function loadLastPaid() {
+  const rows = await q(sb.from('bill_payments').select('bill_id, amount, recorded_at').eq('status', 'paid').not('amount', 'is', null).order('recorded_at', { ascending: false }).limit(200));
+  lastPaid = {}; for (const r of rows) if (!lastPaid[r.bill_id]) lastPaid[r.bill_id] = r;
+}
 function billCard(b) {
   const st = billState(b);
   const cls = { check: 'warn', overdue: 'bad', soon: 'warn', ok: '' }[st];
@@ -310,25 +315,50 @@ function billCard(b) {
     soon: `Due ${relDay(b.next_due)}`,
     ok: b.autopay ? `Autopay on ${fmtShortDate(b.next_due)}` : `Due ${fmtDate(b.next_due)}`,
   }[st];
+  const lp = lastPaid[b.id];
+  const amt = b.fixed_amount && b.amount != null ? money(b.amount)
+    : lp ? `Amount varies (last time ${money(lp.amount)})` : 'Amount varies';
   const btns = st === 'check'
     ? `<button class="btn go" data-pay="${b.id}">Yes, it went through</button><button class="btn danger" data-prob="${b.id}">Something's wrong</button>`
     : !b.autopay ? `<button class="btn go" data-pay="${b.id}">I paid it</button>` : '';
   return `<div class="card ${cls}"><div class="main">
     <div class="t">${esc(b.name)} <span class="badge ${b.autopay ? 'auto' : 'man'}">${b.autopay ? 'Autopay' : 'Pay myself'}</span></div>
-    <div class="s">${money(b.amount)} · ${note}</div>
+    <div class="s">${amt} · ${note}</div>
     ${b.how_to_pay && !b.autopay ? `<div class="s">How: ${esc(b.how_to_pay)}</div>` : ''}
-    ${b.notes ? `<div class="s">${esc(b.notes)}</div>` : ''}</div>
+    ${b.notes ? `<div class="s">${esc(b.notes)}</div>` : ''}
+    <div id="billform-${b.id}"></div></div>
     <div class="row">${btns}</div></div>`;
 }
-function wireBills() {
-  on('[data-pay]', 'click', async e => {
-    await q(sb.rpc('record_bill_payment', { p_bill_id: Number(e.currentTarget.dataset.pay), p_status: 'paid' }));
-    toast('Marked as paid'); render();
+let billsCache = [];
+function wireBills(bills) {
+  if (bills) billsCache = bills;
+  on('[data-pay]', 'click', e => {
+    const id = Number(e.currentTarget.dataset.pay), b = billsCache.find(x => x.id === id) || {};
+    const box = document.getElementById('billform-' + id);
+    const pre = b.fixed_amount && b.amount != null ? Number(b.amount).toFixed(2) : '';
+    box.innerHTML = `<div class="panel" style="margin:0.6rem 0 0">
+      <label class="f">How much was paid? ($)<input id="billamt-${id}" type="number" inputmode="decimal" step="0.01" min="0" value="${pre}" placeholder="For example: 87.45"></label>
+      <div class="row"><button class="btn go" id="billsave-${id}">Save</button><button class="btn ghost" id="billcancel-${id}">Cancel</button></div></div>`;
+    const inp = document.getElementById('billamt-' + id); inp.focus();
+    document.getElementById('billcancel-' + id).onclick = () => box.innerHTML = '';
+    document.getElementById('billsave-' + id).onclick = async () => {
+      const v = inp.value.trim();
+      if (v === '' && !confirm("You didn't enter an amount. Save without it?")) return;
+      if (v !== '' && !(Number(v) >= 0)) return alert('Please type the amount as a number, like 87.45');
+      await q(sb.rpc('record_bill_payment', { p_bill_id: id, p_status: 'paid', p_amount: v === '' ? null : Number(v) }));
+      toast('Marked as paid'); render();
+    };
   });
-  on('[data-prob]', 'click', async e => {
-    const note = prompt('What looks wrong? (optional)') ?? '';
-    await q(sb.rpc('record_bill_payment', { p_bill_id: Number(e.currentTarget.dataset.prob), p_status: 'problem', p_note: note }));
-    toast('Noted. The family will see this.'); render();
+  on('[data-prob]', 'click', e => {
+    const id = Number(e.currentTarget.dataset.prob), box = document.getElementById('billform-' + id);
+    box.innerHTML = `<div class="panel" style="margin:0.6rem 0 0">
+      <label class="f">What looks wrong?<input id="billprob-${id}" type="text" placeholder="For example: not on bank statement"></label>
+      <div class="row"><button class="btn pri" id="probsave-${id}">Save</button><button class="btn ghost" id="probcancel-${id}">Cancel</button></div></div>`;
+    document.getElementById('probcancel-' + id).onclick = () => box.innerHTML = '';
+    document.getElementById('probsave-' + id).onclick = async () => {
+      await q(sb.rpc('record_bill_payment', { p_bill_id: id, p_status: 'problem', p_note: document.getElementById('billprob-' + id).value.trim() || null }));
+      toast('Noted. The family will see this.'); render();
+    };
   });
 }
 const KIND_ICON = { appointment: '🩺', social: '🎉', other: '📌' };
@@ -426,6 +456,7 @@ async function rToday() {
   const meals = await q(sb.from('meals').select('*').eq('meal_date', t).order('eaten_at'));
   const lowMeds = (await supplyList()).filter(r => r.low || r.needDoc);
   const bdays = (await q(sb.from('birthdays').select('*'))).filter(b => nextBday(b).days <= 7).sort((a, b) => nextBday(a).days - nextBday(b).days);
+  await loadLastPaid();
   const billsDue = bills.filter(b => billState(b) !== 'ok');
   const bpToday = bp[0] && tsDate(bp[0].taken_at) === t;
   const nowT = localParts().time;
@@ -449,7 +480,7 @@ async function rToday() {
       ? `<div class="t">Checked today: ${bp[0].systolic}/${bp[0].diastolic}</div><div class="s">at ${tsTime(bp[0].taken_at)}</div>`
       : `<div class="t">Not checked yet today</div>`}</div>
       <button class="btn pri" id="gobp">Write it down</button></div>`;
-  wireDoses(); wireBills(); wireTodos(); wireMeals(); wireRefills();
+  wireDoses(); wireBills(bills); wireTodos(); wireMeals(); wireRefills();
   document.getElementById('gobp').onclick = () => { tab = 'bp'; location.hash = 'bp'; drawTabs(); render(); };
 }
 
@@ -531,15 +562,16 @@ async function rBills() {
   const [bills, pays] = await Promise.all([
     q(sb.from('bills').select('*').order('active', { ascending: false }).order('next_due')),
     q(sb.from('bill_payments').select('*, bills(name)').order('recorded_at', { ascending: false }).limit(25)),
+    loadLastPaid(),
   ]);
   const active = bills.filter(b => b.active);
   $app.innerHTML = `<h1>💵 Bills</h1>
     ${active.map(billCard).join('') || '<p class="empty">No bills yet.</p>'}
     <h2>Recent history</h2>
-    ${pays.length ? `<table><tr><th>Bill</th><th>For due date</th><th>Result</th><th>Marked</th></tr>${pays.map(p => `<tr><td>${esc(p.bills?.name)}</td><td>${fmtShortDate(p.due_date)}</td>
-      <td>${p.status === 'paid' ? '<span class="ok">Paid ✔</span>' : `<b style="color:var(--red)">Problem</b> ${esc(p.note || '')}`}</td><td>${fmtTs(p.recorded_at)}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing marked yet.</p>'}
-    ${familyEditor('bills', bills, BILL_FIELDS, b => `<b>${esc(b.name)}</b> ${money(b.amount)} · ${b.autopay ? 'autopay' : 'pays herself'} · ${b.frequency} · next ${fmtShortDate(b.next_due)}${b.active ? '' : ' (off)'}`)}`;
-  wireBills(); wireEditor('bills', bills, BILL_FIELDS);
+    ${pays.length ? `<table><tr><th>Bill</th><th>For due date</th><th>Result</th><th>Amount</th><th>Marked</th></tr>${pays.map(p => `<tr><td>${esc(p.bills?.name)}</td><td>${fmtShortDate(p.due_date)}</td>
+      <td>${p.status === 'paid' ? '<span class="ok">Paid ✔</span>' : `<b style="color:var(--red)">Problem</b> ${esc(p.note || '')}`}</td><td>${p.amount != null ? money(p.amount) : ''}</td><td>${fmtTs(p.recorded_at)}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing marked yet.</p>'}
+    ${familyEditor('bills', bills, BILL_FIELDS, b => `<b>${esc(b.name)}</b> ${b.fixed_amount ? money(b.amount) : 'varies'} · ${b.autopay ? 'autopay' : 'pays herself'} · ${b.frequency} · next ${fmtShortDate(b.next_due)}${b.active ? '' : ' (off)'}`)}`;
+  wireBills(bills); wireEditor('bills', bills, BILL_FIELDS);
 }
 
 async function rAppts() {
@@ -677,7 +709,9 @@ const MED_FIELDS = [
   { k: 'active', l: 'Still taking this', type: 'bool', def: true },
 ];
 const BILL_FIELDS = [
-  { k: 'name', l: 'Bill name', req: 1 }, { k: 'amount', l: 'Usual amount ($)', type: 'number' },
+  { k: 'name', l: 'Bill name', req: 1 },
+  { k: 'fixed_amount', l: 'Same amount every time', type: 'bool' },
+  { k: 'amount', l: 'Amount ($), if it is the same every time', type: 'number' },
   { k: 'autopay', l: 'Paid automatically (autopay)', type: 'bool' },
   { k: 'frequency', l: 'How often', type: 'select', opts: [['monthly','Every month'],['quarterly','Every 3 months'],['semiannual','Twice a year'],['annual','Once a year'],['once','Just once']], def: 'monthly' },
   { k: 'next_due', l: 'Next due date', type: 'date', req: 1 },
