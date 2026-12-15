@@ -382,11 +382,28 @@ function nextBday(b) {
   let d = mk(y); if (d < t) d = mk(y + 1);
   return { date: d, age: b.year ? Number(d.slice(0, 4)) - b.year : null, days: Math.round((new Date(d) - new Date(t)) / 864e5) };
 }
+function nextMemorial(b) {
+  if (!b.death_date) return null;
+  const n = nextBday({ month: Number(b.death_date.slice(5, 7)), day: Number(b.death_date.slice(8, 10)) });
+  n.years = Number(n.date.slice(0, 4)) - Number(b.death_date.slice(0, 4));
+  return n;
+}
+const whenText = n => n.days === 0 ? '<b>Today</b>' : n.days === 1 ? 'Tomorrow' : `${fmtDate(n.date)} · in ${n.days} days`;
 function bdayCard(b) {
-  const n = nextBday(b);
+  const n = nextBday(b), gone = !!b.death_date;
+  const ageTxt = n.age ? (gone ? `would have been ${n.age}` : `turns ${n.age}`) : '';
+  const m = nextMemorial(b);
   return `<div class="card ${n.days === 0 ? 'done' : n.days <= 7 ? 'warn' : ''}"><div class="main">
-    <div class="t">🎂 ${esc(b.name)}${n.age ? ` <span class="muted">turns ${n.age}</span>` : ''}</div>
-    <div class="s">${n.days === 0 ? '<b>Today!</b>' : n.days === 1 ? 'Tomorrow' : `${fmtDate(n.date)} · in ${n.days} days`}${b.note ? ' · ' + esc(b.note) : ''}</div></div></div>`;
+    <div class="t">${gone ? '🕊️' : '🎂'} ${esc(b.name)}${ageTxt ? ` <span class="muted">${ageTxt}</span>` : ''}</div>
+    <div class="s">Birthday: ${whenText(n)}${b.note ? ' · ' + esc(b.note) : ''}</div>
+    ${m ? `<div class="s">Passed away ${fmtShortDate(b.death_date)}, ${b.death_date.slice(0, 4)} · ${m.years > 0 && m.days === 0 ? `${m.years} year${m.years === 1 ? '' : 's'} ago today` : `${m.years - (m.days === 0 ? 0 : 1)} year${m.years - (m.days === 0 ? 0 : 1) === 1 ? '' : 's'} ago`}</div>` : ''}
+    </div></div>`;
+}
+function memorialCard(b) {
+  const m = nextMemorial(b);
+  return `<div class="card ${m.days === 0 ? 'warn' : ''}"><div class="main">
+    <div class="t">🕯️ Remembering ${esc(b.name)}</div>
+    <div class="s">${whenText(m)} · ${m.years} year${m.years === 1 ? '' : 's'} since ${fmtShortDate(b.death_date)}, ${b.death_date.slice(0, 4)}</div></div></div>`;
 }
 const ORD = ['first', 'second', 'third', 'fourth', 'fifth'];
 function repeatLabel(a) {
@@ -479,7 +496,9 @@ async function rToday() {
   ]);
   const meals = await q(sb.from('meals').select('*').eq('meal_date', t).order('eaten_at'));
   const lowMeds = (await supplyList()).filter(r => r.low || r.needDoc);
-  const bdays = (await q(sb.from('birthdays').select('*'))).filter(b => nextBday(b).days <= 7).sort((a, b) => nextBday(a).days - nextBday(b).days);
+  const allB = await q(sb.from('birthdays').select('*'));
+  const bdays = allB.filter(b => nextBday(b).days <= 7).sort((a, b) => nextBday(a).days - nextBday(b).days);
+  const memorials = allB.filter(b => b.death_date && nextMemorial(b).days <= 7 && nextMemorial(b).years > 0);
   await loadLastPaid();
   const billsDue = bills.filter(b => billState(b) !== 'ok');
   const markedToday = (await q(sb.from('bill_payments').select('*, bills(name)').gte('recorded_at', localToUtc(t, '00:00')).order('recorded_at')))
@@ -495,6 +514,7 @@ async function rToday() {
   $app.innerHTML = `<h1>${fmtDate(t)}</h1>
     <h2>📅 Today and tomorrow</h2>${appts.length ? appts.map(apptCard).join('') : '<p class="empty">Nothing on the calendar today or tomorrow.</p>'}
     ${bdays.length ? `<h2>🎂 Birthdays this week</h2>${bdays.map(bdayCard).join('')}` : ''}
+    ${memorials.map(memorialCard).join('')}
     <h2>✅ Things to do</h2>${todos.length ? todos.map(todoCard).join('') : '<p class="empty">Nothing on the list. Enjoy your day!</p>'}
     <h2>💵 Bills that need you</h2>${billsDue.length ? billsDue.map(billCard).join('') : '<p class="empty">All bills are fine right now.</p>'}
     ${markedToday.map(paidCard).join('')}
@@ -764,6 +784,7 @@ const BDAY_FIELDS = [
   { k: 'month', l: 'Month', type: 'select', opts: MONTHS.map((m, i) => [String(i + 1), m]), def: '1', int: 1 },
   { k: 'day', l: 'Day', type: 'number', req: 1, int: 1 },
   { k: 'year', l: 'Year born (optional, to show their age)', type: 'number', int: 1 },
+  { k: 'death_date', l: 'Date they passed away (only if they have passed)', type: 'date' },
   { k: 'note', l: 'Note (e.g. send a card)' },
 ];
 const TODO_FIELDS = [{ k: 'title', l: 'What needs doing?', req: 1 }, { k: 'due_date', l: 'By when (optional)', type: 'date' }];
