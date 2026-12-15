@@ -102,7 +102,7 @@ const $app = document.getElementById('app');
 const $tabs = document.getElementById('tabs');
 const TABS = [
   ['today', '🏠', 'Today'], ['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'],
-  ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Appointments'], ['todos', '✅', 'To-Do'],
+  ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Calendar'], ['todos', '✅', 'To-Do'],
 ];
 let tab = location.hash.slice(1) || 'today';
 let settings = { timezone: 'America/New_York', mom_name: 'Mom', bill_warn_days: 5 };
@@ -275,10 +275,24 @@ function wireBills() {
     toast('Noted. Reign will see this.'); render();
   });
 }
+const KIND_ICON = { appointment: '🩺', social: '🎉', other: '📌' };
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+function nextBday(b) {
+  const t = today(), y = Number(t.slice(0, 4));
+  const mk = yr => { const last = new Date(Date.UTC(yr, b.month, 0)).getUTCDate(); return `${yr}-${String(b.month).padStart(2,'0')}-${String(Math.min(b.day, last)).padStart(2,'0')}`; };
+  let d = mk(y); if (d < t) d = mk(y + 1);
+  return { date: d, age: b.year ? Number(d.slice(0, 4)) - b.year : null, days: Math.round((new Date(d) - new Date(t)) / 864e5) };
+}
+function bdayCard(b) {
+  const n = nextBday(b);
+  return `<div class="card ${n.days === 0 ? 'done' : n.days <= 7 ? 'warn' : ''}"><div class="main">
+    <div class="t">🎂 ${esc(b.name)}${n.age ? ` <span class="muted">turns ${n.age}</span>` : ''}</div>
+    <div class="s">${n.days === 0 ? '<b>Today!</b>' : n.days === 1 ? 'Tomorrow' : `${fmtDate(n.date)} · in ${n.days} days`}${b.note ? ' · ' + esc(b.note) : ''}</div></div></div>`;
+}
 function apptCard(a) {
   const d = tsDate(a.starts_at);
   return `<div class="card ${d === today() ? 'warn' : ''}"><div class="main">
-    <div class="t">${esc(a.title)}</div>
+    <div class="t">${KIND_ICON[a.kind] || ''} ${esc(a.title)}</div>
     <div class="s">${relDay(d)} at ${tsTime(a.starts_at)}${a.location ? ' · ' + esc(a.location) : ''}</div>
     ${a.notes ? `<div class="s">${esc(a.notes)}</div>` : ''}</div></div>`;
 }
@@ -303,11 +317,13 @@ async function rToday() {
     q(sb.from('bp_readings').select('*').order('taken_at', { ascending: false }).limit(1)),
   ]);
   const meals = await q(sb.from('meals').select('*').eq('meal_date', t).order('eaten_at'));
+  const bdays = (await q(sb.from('birthdays').select('*'))).filter(b => nextBday(b).days <= 7).sort((a, b) => nextBday(a).days - nextBday(b).days);
   const billsDue = bills.filter(b => billState(b) !== 'ok');
   const bpToday = bp[0] && tsDate(bp[0].taken_at) === t;
   $app.innerHTML = `<h1>${fmtDate(t)}</h1>
     <h2>💊 Medicine today</h2>${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
-    <h2>📅 Appointments today and tomorrow</h2>${appts.length ? appts.map(apptCard).join('') : '<p class="empty">Nothing today or tomorrow.</p>'}
+    <h2>📅 Today and tomorrow</h2>${appts.length ? appts.map(apptCard).join('') : '<p class="empty">Nothing on the calendar today or tomorrow.</p>'}
+    ${bdays.length ? `<h2>🎂 Birthdays this week</h2>${bdays.map(bdayCard).join('')}` : ''}
     <h2>🍽️ What I ate today</h2>${mealsToday(meals)}
     <h2>💵 Bills that need you</h2>${billsDue.length ? billsDue.map(billCard).join('') : '<p class="empty">All bills are fine right now.</p>'}
     <h2>✅ Things to do</h2>${todos.length ? todos.map(todoCard).join('') : '<p class="empty">Nothing on the list. Enjoy your day!</p>'}
@@ -406,15 +422,21 @@ async function rBills() {
 }
 
 async function rAppts() {
-  const [up, past] = await Promise.all([
+  const [up, past, bdays] = await Promise.all([
     q(sb.from('appointments').select('*').gte('starts_at', localToUtc(today(), '00:00')).order('starts_at')),
     q(sb.from('appointments').select('*').lt('starts_at', localToUtc(today(), '00:00')).order('starts_at', { ascending: false }).limit(10)),
+    q(sb.from('birthdays').select('*')),
   ]);
-  $app.innerHTML = `<h1>📅 Appointments</h1>
-    ${up.map(apptCard).join('') || '<p class="empty">No appointments coming up.</p>'}
-    ${simpleAdd('appointments', 'Add an appointment', APPT_FIELDS)}
-    ${familyEditor('appointments', [...up, ...past], APPT_FIELDS, a => `<b>${esc(a.title)}</b> · ${fmtTs(a.starts_at)}`)}`;
-  wireSimpleAdd('appointments', APPT_FIELDS); wireEditor('appointments', [...up, ...past], APPT_FIELDS);
+  bdays.sort((a, b) => nextBday(a).days - nextBday(b).days);
+  $app.innerHTML = `<h1>📅 Calendar</h1>
+    <h2>Coming up</h2>
+    ${up.map(apptCard).join('') || '<p class="empty">Nothing coming up.</p>'}
+    ${simpleAdd('appointments', 'Add to the calendar', APPT_FIELDS)}
+    ${familyEditor('appointments', [...up, ...past], APPT_FIELDS, a => `${KIND_ICON[a.kind] || ''} <b>${esc(a.title)}</b> · ${fmtTs(a.starts_at)}`)}
+    <h2>🎂 Birthdays</h2>
+    ${bdays.map(bdayCard).join('') || '<p class="empty">No birthdays yet.</p>'}
+    ${familyEditor('birthdays', bdays, BDAY_FIELDS, b => `<b>${esc(b.name)}</b> · ${MONTHS[b.month - 1]} ${b.day}${b.year ? ', ' + b.year : ''}`)}`;
+  wireSimpleAdd('appointments', APPT_FIELDS); wireEditor('appointments', [...up, ...past], APPT_FIELDS); wireEditor('birthdays', bdays, BDAY_FIELDS);
 }
 
 async function rTodos() {
@@ -495,8 +517,16 @@ const BILL_FIELDS = [
   { k: 'active', l: 'Still active', type: 'bool', def: true },
 ];
 const APPT_FIELDS = [
-  { k: 'title', l: 'What is it? (e.g. Dr. Smith)', req: 1 }, { k: 'date', l: 'Date', type: 'date', req: 1 },
+  { k: 'title', l: 'What is it? (e.g. Dr. Smith, Dinner with Sue)', req: 1 },
+  { k: 'kind', l: 'Kind', type: 'select', opts: [['appointment','🩺 Doctor or appointment'],['social','🎉 Dinner out, visit or party'],['other','📌 Something else']], def: 'appointment' }, { k: 'date', l: 'Date', type: 'date', req: 1 },
   { k: 'time', l: 'Time', type: 'time', req: 1 }, { k: 'location', l: 'Where' }, { k: 'notes', l: 'Notes' },
+];
+const BDAY_FIELDS = [
+  { k: 'name', l: 'Whose birthday?', req: 1 },
+  { k: 'month', l: 'Month', type: 'select', opts: MONTHS.map((m, i) => [String(i + 1), m]), def: '1', int: 1 },
+  { k: 'day', l: 'Day', type: 'number', req: 1, int: 1 },
+  { k: 'year', l: 'Year born (optional, to show their age)', type: 'number', int: 1 },
+  { k: 'note', l: 'Note (e.g. send a card)' },
 ];
 const TODO_FIELDS = [{ k: 'title', l: 'What needs doing?', req: 1 }, { k: 'due_date', l: 'By when (optional)', type: 'date' }];
 
@@ -514,7 +544,7 @@ function fieldHtml(table, f, row) {
   let v = row ? row[f.k] : f.def;
   if (table.endsWith('appointments') && row) { if (f.k === 'date') v = tsDate(row.starts_at); if (f.k === 'time') v = new Date(row.starts_at).toLocaleTimeString('en-GB', { timeZone: tz(), hour: '2-digit', minute: '2-digit' }); }
   if (f.type === 'bool') return `<label class="f"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}>${f.l}</label>`;
-  if (f.type === 'select') return `<label class="f">${f.l}<select id="${id}">${f.opts.map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
+  if (f.type === 'select') return `<label class="f">${f.l}<select id="${id}">${f.opts.map(([a, b]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
   if (f.type === 'times') v = (v || []).map(x => fmtTime(x.slice(0, 5))).join(', ');
   const type = f.type === 'times' ? 'text' : (f.type || 'text');
   return `<label class="f">${f.l}<input id="${id}" type="${type}" ${f.type === 'number' ? 'step="0.01"' : ''} value="${esc(v ?? '')}"></label>`;
@@ -525,7 +555,7 @@ function readFields(table, fields) {
     const el = document.getElementById(`f-${table}-${f.k}`);
     let v = f.type === 'bool' ? el.checked : el.value.trim();
     if (f.req && (v === '' || v == null)) throw new Error(`Please fill in "${f.l}"`);
-    if (f.type === 'number') v = v === '' ? null : Number(v);
+    if (f.type === 'number' || f.int) v = v === '' ? null : Number(v);
     if (f.type === 'date' && v === '') v = null;
     if (f.type === 'times') v = parseTimes(v);
     if (f.type !== 'bool' && v === '') v = null;
