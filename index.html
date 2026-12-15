@@ -316,19 +316,23 @@ async function supplyList() {
   return meds.filter(m => m.supply_count != null && (!m.end_date || m.end_date >= t)).map(m => {
     const x = sup.find(y => y.id === m.id) || {};
     const days = x.days_left == null ? null : Number(x.days_left);
-    return { m, remaining: x.remaining == null ? null : Number(x.remaining), days, low: days != null && days <= m.refill_warn_days };
+    return { m, remaining: x.remaining == null ? null : Number(x.remaining), days, low: days != null && days <= m.refill_warn_days,
+      needDoc: m.refills_left === 0 && !m.doctor_contacted_on && days != null && days <= m.refill_warn_days + 14 };
   }).sort((a, b) => (a.days ?? 1e9) - (b.days ?? 1e9));
 }
 function refillCard(r) {
   const { m } = r;
   const runOut = r.days != null ? fmtShortDate(addDays(today(), r.days)) : '';
   const status = r.low ? (m.refill_ordered_on ? `Refill ordered ${fmtShortDate(m.refill_ordered_on)}. Remember to pick it up.` : '<b>Time to order a refill</b>') : '';
-  return `<div class="card ${r.low ? (m.refill_ordered_on ? 'warn' : 'bad') : ''}"><div class="main">
+  const rxLine = m.refills_left == null ? '' : m.refills_left > 0 ? `<div class="s">Refills left on prescription: ${m.refills_left}</div>`
+    : m.doctor_contacted_on ? `<div class="s">No refills left. Doctor contacted ${fmtShortDate(m.doctor_contacted_on)}.</div>`
+    : `<div class="s"><b>⚠ No refills left.</b> Call ${esc(m.prescriber || 'the doctor')} for a new prescription.</div>`;
+  return `<div class="card ${r.low || r.needDoc ? (m.refill_ordered_on && !r.needDoc ? 'warn' : 'bad') : ''}"><div class="main">
     <div class="t">${esc(m.name)}</div>
     <div class="s">${r.remaining} pills left · about ${r.days} days · runs out around ${runOut}</div>
-    ${status ? `<div class="s">${status}</div>` : ''}
+    ${status ? `<div class="s">${status}</div>` : ''}${rxLine}
     ${r.low && (m.pharmacy || m.rx_number) ? `<div class="s">${esc(m.pharmacy || '')}${m.rx_number ? ' · Rx #' + esc(m.rx_number) : ''}</div>` : ''}</div>
-    <div class="row">${r.low && !m.refill_ordered_on ? `<button class="btn pri" data-ordered="${m.id}">I ordered it</button>` : ''}
+    <div class="row">${r.needDoc ? `<button class="btn pri" data-calleddoc="${m.id}">I called the doctor</button>` : ''}${r.low && !m.refill_ordered_on ? `<button class="btn pri" data-ordered="${m.id}">I ordered it</button>` : ''}
       <button class="btn ${r.low ? 'go' : 'ghost small'}" data-picked="${m.id}">Got new pills</button></div></div>`;
 }
 function wireRefills() {
@@ -336,11 +340,19 @@ function wireRefills() {
     await q(sb.from('medications').update({ refill_ordered_on: today() }).eq('id', Number(e.currentTarget.dataset.ordered)));
     toast('Marked as ordered'); render();
   });
+  on('[data-calleddoc]', 'click', async e => {
+    await q(sb.from('medications').update({ doctor_contacted_on: today() }).eq('id', Number(e.currentTarget.dataset.calleddoc)));
+    toast('Marked. Thank you!'); render();
+  });
   on('[data-picked]', 'click', async e => {
+    const id = Number(e.currentTarget.dataset.picked);
     const n = prompt('How many pills are in the new bottle?');
     if (n == null) return;
     const num = Number(n); if (!num || num < 0) return alert('Please type a number, like 30.');
-    await q(sb.rpc('record_refill', { p_med_id: Number(e.currentTarget.dataset.picked), p_new_pills: num }));
+    const rf = prompt('How many refills are left? It is printed on the bottle label, often as "Refills: 2". Leave blank if you are not sure.');
+    const rfn = rf == null || rf.trim() === '' ? null : parseInt(rf, 10);
+    if (rfn != null && (isNaN(rfn) || rfn < 0)) return alert('Please type a number, like 2.');
+    await q(sb.rpc('record_refill', { p_med_id: id, p_new_pills: num, p_refills_left: rfn }));
     toast('Refill added'); render();
   });
 }
@@ -356,7 +368,7 @@ async function rToday() {
     q(sb.from('bp_readings').select('*').order('taken_at', { ascending: false }).limit(1)),
   ]);
   const meals = await q(sb.from('meals').select('*').eq('meal_date', t).order('eaten_at'));
-  const lowMeds = (await supplyList()).filter(r => r.low);
+  const lowMeds = (await supplyList()).filter(r => r.low || r.needDoc);
   const bdays = (await q(sb.from('birthdays').select('*'))).filter(b => nextBday(b).days <= 7).sort((a, b) => nextBday(a).days - nextBday(b).days);
   const billsDue = bills.filter(b => billState(b) !== 'ok');
   const bpToday = bp[0] && tsDate(bp[0].taken_at) === t;
@@ -554,6 +566,8 @@ const MED_FIELDS = [
   { k: 'refill_warn_days', l: 'Remind to refill when this many days are left', type: 'number', def: 7, int: 1, req: 1 },
   { k: 'pharmacy', l: 'Pharmacy (name and phone)' },
   { k: 'rx_number', l: 'Prescription (Rx) number' },
+  { k: 'refills_left', l: 'Refills left (from the bottle label)', type: 'number', int: 1 },
+  { k: 'prescriber', l: 'Prescribing doctor (name and phone)' },
   { k: 'active', l: 'Still taking this', type: 'bool', def: true },
 ];
 const BILL_FIELDS = [
