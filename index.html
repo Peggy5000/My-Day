@@ -295,7 +295,7 @@ function wireDoses() {
   });
 }
 function billState(b) {
-  const t = today(), warn = addDays(t, settings.bill_warn_days);
+  const t = today(), warn = addDays(t, b.remind_days ?? settings.bill_warn_days);
   if (b.autopay) return b.next_due < t ? 'check' : 'ok';
   if (b.next_due < t) return 'overdue';
   if (b.next_due <= warn) return 'soon';
@@ -321,7 +321,7 @@ function billCard(b) {
   const note = {
     check: `Autopay was due ${fmtShortDate(b.next_due)}. Did it go through?`,
     overdue: `Was due ${fmtDate(b.next_due)}`,
-    soon: `Due ${relDay(b.next_due)}`,
+    soon: (() => { const n = Math.round((new Date(b.next_due) - new Date(today())) / 864e5); return n <= 1 ? `Due ${relDay(b.next_due)}` : `Due ${fmtDate(b.next_due)} (in ${n} days)`; })(),
     ok: b.autopay ? `Autopay on ${fmtShortDate(b.next_due)}` : `Due ${fmtDate(b.next_due)}`,
   }[st];
   const lp = lastPaid[b.id];
@@ -748,6 +748,7 @@ const BILL_FIELDS = [
   { k: 'autopay', l: 'Paid automatically (autopay)', type: 'bool' },
   { k: 'frequency', l: 'How often', type: 'select', opts: [['monthly','Every month'],['quarterly','Every 3 months'],['semiannual','Twice a year'],['annual','Once a year'],['once','Just once']], def: 'monthly' },
   { k: 'next_due', l: 'Next due date', type: 'date', req: 1 },
+  { k: 'remind_days', l: 'Start reminding this many days before it is due (e.g. 30 for taxes; blank = 5)', type: 'number', int: 1 },
   { k: 'how_to_pay', l: 'How to pay it' }, { k: 'notes', l: 'Notes (e.g. which account)' },
   { k: 'active', l: 'Still active', type: 'bool', def: true },
 ];
