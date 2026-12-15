@@ -193,6 +193,16 @@ async function render() { const f = { today: rToday, meds: rMeds, bp: rBp, meals
 function on(sel, ev, fn) { $app.querySelectorAll(sel).forEach(el => el.addEventListener(ev, fn)); }
 
 // ---------- data ----------
+const inRange = (m, d) => (!m.start_date || m.start_date <= d) && (!m.end_date || m.end_date >= d);
+function courseNote(m) {
+  if (!m.end_date) return '';
+  const t = today();
+  if (m.end_date < t) return 'Finished ' + fmtShortDate(m.end_date);
+  if (m.start_date && m.start_date > t) return 'Starts ' + fmtShortDate(m.start_date);
+  if (m.end_date === t) return 'Last day today';
+  const left = Math.round((new Date(m.end_date) - new Date(t)) / 864e5) + 1;
+  return `Until ${fmtShortDate(m.end_date)} (${left} days left)`;
+}
 async function dosesToday() {
   const t = today();
   const [meds, taken] = await Promise.all([
@@ -200,7 +210,7 @@ async function dosesToday() {
     q(sb.from('med_doses').select('*').eq('dose_date', t)),
   ]);
   const list = [];
-  for (const m of meds) for (const tm of (m.times || []).slice().sort()) {
+  for (const m of meds.filter(m => inRange(m, t))) for (const tm of (m.times || []).slice().sort()) {
     const hhmm = tm.slice(0, 5);
     const d = taken.find(x => x.medication_id === m.id && x.dose_time.slice(0, 5) === hhmm);
     list.push({ med: m, time: hhmm, taken: d });
@@ -212,7 +222,7 @@ function doseCard(d) {
   const late = !d.taken && now > d.time;
   return `<div class="card ${d.taken ? 'done' : late ? 'warn' : ''}"><div class="main">
       <div class="t">${esc(d.med.name)} <span class="muted">${esc(d.med.dose || '')}</span></div>
-      <div class="s">${fmtTime(d.time)}${d.med.instructions ? ' · ' + esc(d.med.instructions) : ''}</div></div>
+      <div class="s">${fmtTime(d.time)}${d.med.instructions ? ' · ' + esc(d.med.instructions) : ''}</div>${d.med.end_date ? `<div class="s"><b>${courseNote(d.med)}</b></div>` : ''}</div>
       ${d.taken ? `<div class="ok">✔ Taken at ${tsTime(d.taken.taken_at)} <button class="btn small ghost" data-undo="${d.taken.id}">Undo</button></div>`
                 : `<button class="btn go" data-take="${d.med.id}" data-time="${d.time}">I took it</button>`}
     </div>`;
@@ -320,7 +330,7 @@ async function rMeds() {
   const days = [...Array(7)].map((_, i) => addDays(today(), -(i + 1)));
   const rows = days.map(d => {
     const items = [];
-    for (const m of meds.filter(m => m.active)) for (const tm of m.times || []) {
+    for (const m of meds.filter(m => m.active && inRange(m, d))) for (const tm of m.times || []) {
       const hit = hist.find(h => h.medication_id === m.id && h.dose_date === d && h.dose_time === tm);
       items.push(`${hit ? '✔' : '✘'} ${esc(m.name)} ${fmtTime(tm.slice(0,5))}${hit ? '' : ' (not marked)'}`);
     }
@@ -330,7 +340,7 @@ async function rMeds() {
     <h2>Today</h2>${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
     <h2>Last 7 days</h2><table><tr><th>Day</th><th>Doses</th></tr>${rows}</table>
     <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print this</button></p>
-    ${familyEditor('medications', meds, MED_FIELDS, m => `<b>${esc(m.name)}</b> ${esc(m.dose || '')} · ${(m.times || []).map(x => fmtTime(x.slice(0,5))).join(', ')}${m.active ? '' : ' (stopped)'}`)}`;
+    ${familyEditor('medications', meds, MED_FIELDS, m => `<b>${esc(m.name)}</b> ${esc(m.dose || '')} · ${(m.times || []).map(x => fmtTime(x.slice(0,5))).join(', ')}${m.end_date ? ' · ' + courseNote(m) : ' · ongoing'}${m.active ? '' : ' (stopped)'}`)}`;
   wireDoses(); wireEditor('medications', meds, MED_FIELDS);
 }
 
@@ -472,6 +482,8 @@ const MED_FIELDS = [
   { k: 'name', l: 'Medicine name', req: 1 }, { k: 'dose', l: 'Dose (e.g. 10 mg, 1 pill)' },
   { k: 'instructions', l: 'Instructions (e.g. with food)' },
   { k: 'times', l: 'Times to take it (e.g. 8:00 AM, 6:00 PM)', type: 'times', req: 1 },
+  { k: 'start_date', l: 'First day (leave blank if already taking it)', type: 'date' },
+  { k: 'end_date', l: 'Last day (leave blank if ongoing, e.g. for antibiotics put the last day)', type: 'date' },
   { k: 'active', l: 'Still taking this', type: 'bool', def: true },
 ];
 const BILL_FIELDS = [
