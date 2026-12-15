@@ -66,6 +66,15 @@
   table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
   th, td { text-align: left; padding: 0.35rem 0.4rem; border-bottom: 1px solid var(--line); }
   .muted { color: var(--muted); }
+  details.fold { background: #fff; border: 3px solid var(--blue); border-radius: var(--radius); margin: 1rem 0; padding: 0 1rem; }
+  details.fold > summary { list-style: none; cursor: pointer; padding: 0.8rem 0; font-size: 1.25rem; font-weight: 700;
+    display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; align-items: center; }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary::after { content: '▼ Show'; font-size: 0.85rem; color: var(--blue); }
+  details.fold[open] > summary::after { content: '▲ Hide'; }
+  details.fold[open] { padding-bottom: 0.8rem; }
+  details.fold .sum { font-size: 0.9rem; font-weight: 600; color: var(--muted); flex: 1; }
+  details.fold .sum.alert { color: var(--red); font-weight: 800; }
   .family { margin-top: 2rem; border-top: 3px dashed var(--line); padding-top: 0.5rem; }
   .family summary { cursor: pointer; font-weight: 700; color: var(--blue); font-size: 1rem; }
   .toast { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); background: var(--green);
@@ -162,7 +171,7 @@ async function start() {
   }
   const s = await q(sb.from('settings').select('*').eq('id', 1).single()); settings = s;
   $tabs.hidden = false; drawTabs(); tick(); render();
-  setInterval(() => { if (!document.querySelector('input:focus, textarea:focus, select:focus')) render(); }, 60000);
+  setInterval(() => { if (!busy()) render(); }, 60000);
 }
 function showLogin(mode = 'in') {
   $tabs.hidden = true;
@@ -189,7 +198,18 @@ function drawTabs() {
   $tabs.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; location.hash = tab; drawTabs(); render(); scrollTo(0, 0); });
 }
 window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k && k !== tab) { tab = k; drawTabs(); render(); } });
-async function render() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, contacts: rContacts, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
+function busy() {
+  if (document.querySelector('input:focus, textarea:focus, select:focus')) return true;
+  if ([...$app.querySelectorAll('[id^="form-"], [id^="mealform-"], [id^="skip-"]')].some(el => el.children.length)) return true;
+  if ($app.querySelector('details.panel[open], details.family[open]')) return true;
+  return [...$app.querySelectorAll('input, textarea')].some(el => el.type !== 'checkbox' && el.type !== 'search' && el.value && !el.defaultValue);
+}
+async function render() {
+  const openIds = [...$app.querySelectorAll('details[open][id]')].map(d => d.id);
+  await renderPage();
+  openIds.forEach(id => document.getElementById(id)?.setAttribute('open', ''));
+}
+async function renderPage() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, contacts: rContacts, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
 function on(sel, ev, fn) { $app.querySelectorAll(sel).forEach(el => el.addEventListener(ev, fn)); }
 
 // ---------- data ----------
@@ -395,14 +415,22 @@ async function rToday() {
   const bdays = (await q(sb.from('birthdays').select('*'))).filter(b => nextBday(b).days <= 7).sort((a, b) => nextBday(a).days - nextBday(b).days);
   const billsDue = bills.filter(b => billState(b) !== 'ok');
   const bpToday = bp[0] && tsDate(bp[0].taken_at) === t;
+  const nowT = localParts().time;
+  const doneCount = doses.filter(d => d.taken).length;
+  const dueNow = doses.filter(d => !d.taken && d.time <= nowT).length;
+  const medSummary = !doses.length ? 'None today'
+    : (dueNow ? `⚠ ${dueNow} due now · ` : '') + `${doneCount} of ${doses.length} marked` + (lowMeds.length ? ` · ${lowMeds.length} refill${lowMeds.length > 1 ? 's' : ''} needed` : '');
+  const had = MEALS.filter(([k]) => meals.some(m => m.meal_type === k)).map(([, , l]) => l);
+  const mealSummary = had.length ? '✔ ' + had.join(', ') : 'Nothing written yet';
   $app.innerHTML = `<h1>${fmtDate(t)}</h1>
-    <h2>💊 Medicine today</h2>${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
-    ${lowMeds.length ? `<h2>💊 Refills needed</h2>${lowMeds.map(refillCard).join('')}` : ''}
     <h2>📅 Today and tomorrow</h2>${appts.length ? appts.map(apptCard).join('') : '<p class="empty">Nothing on the calendar today or tomorrow.</p>'}
     ${bdays.length ? `<h2>🎂 Birthdays this week</h2>${bdays.map(bdayCard).join('')}` : ''}
-    <h2>🍽️ What I ate today</h2>${mealsToday(meals)}
-    <h2>💵 Bills that need you</h2>${billsDue.length ? billsDue.map(billCard).join('') : '<p class="empty">All bills are fine right now.</p>'}
     <h2>✅ Things to do</h2>${todos.length ? todos.map(todoCard).join('') : '<p class="empty">Nothing on the list. Enjoy your day!</p>'}
+    <h2>💵 Bills that need you</h2>${billsDue.length ? billsDue.map(billCard).join('') : '<p class="empty">All bills are fine right now.</p>'}
+    <details class="fold" id="fold-meals"><summary><span>🍽️ What I ate today</span><span class="sum">${mealSummary}</span></summary>${mealsToday(meals)}</details>
+    <details class="fold" id="fold-meds"><summary><span>💊 Medicine today</span><span class="sum ${dueNow ? 'alert' : ''}">${medSummary}</span></summary>
+      ${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
+      ${lowMeds.length ? `<h2>Refills needed</h2>${lowMeds.map(refillCard).join('')}` : ''}</details>
     <h2>❤️ Blood pressure</h2>
     <div class="card ${bpToday ? 'done' : ''}"><div class="main">${bpToday
       ? `<div class="t">Checked today: ${bp[0].systolic}/${bp[0].diastolic}</div><div class="s">at ${tsTime(bp[0].taken_at)}</div>`
