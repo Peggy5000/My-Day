@@ -305,6 +305,15 @@ let lastPaid = {};
 async function loadLastPaid() {
   const rows = await q(sb.from('bill_payments').select('bill_id, amount, recorded_at').eq('status', 'paid').not('amount', 'is', null).order('recorded_at', { ascending: false }).limit(200));
   lastPaid = {}; for (const r of rows) if (!lastPaid[r.bill_id]) lastPaid[r.bill_id] = r;
+  const all = await q(sb.from('bill_payments').select('id, bill_id').order('recorded_at', { ascending: false }).order('id', { ascending: false }).limit(300));
+  latestPay = {}; for (const r of all) if (!latestPay[r.bill_id]) latestPay[r.bill_id] = r.id;
+}
+let latestPay = {};
+function paidCard(p) {
+  return `<div class="card ${p.status === 'paid' ? 'done' : 'bad'}"><div class="main">
+    <div class="t">${esc(p.bills?.name)}</div>
+    <div class="s">${p.status === 'paid' ? `✔ Marked paid today${p.amount != null ? ' · ' + money(p.amount) : ''}` : `Problem noted today${p.note ? ': ' + esc(p.note) : ''}`}</div></div>
+    <button class="btn small ghost" data-undopay="${p.id}">Undo</button></div>`;
 }
 function billCard(b) {
   const st = billState(b);
@@ -332,6 +341,11 @@ function billCard(b) {
 let billsCache = [];
 function wireBills(bills) {
   if (bills) billsCache = bills;
+  on('[data-undopay]', 'click', async e => {
+    if (!confirm('Undo this? The bill will go back to not paid.')) return;
+    await q(sb.rpc('undo_bill_payment', { p_payment_id: Number(e.currentTarget.dataset.undopay) }));
+    toast('Undone'); render();
+  });
   on('[data-pay]', 'click', e => {
     const id = Number(e.currentTarget.dataset.pay), b = billsCache.find(x => x.id === id) || {};
     const box = document.getElementById('billform-' + id);
@@ -458,6 +472,8 @@ async function rToday() {
   const bdays = (await q(sb.from('birthdays').select('*'))).filter(b => nextBday(b).days <= 7).sort((a, b) => nextBday(a).days - nextBday(b).days);
   await loadLastPaid();
   const billsDue = bills.filter(b => billState(b) !== 'ok');
+  const markedToday = (await q(sb.from('bill_payments').select('*, bills(name)').gte('recorded_at', localToUtc(t, '00:00')).order('recorded_at')))
+    .filter(p => latestPay[p.bill_id] === p.id);
   const bpToday = bp[0] && tsDate(bp[0].taken_at) === t;
   const nowT = localParts().time;
   const doneCount = doses.filter(d => d.taken).length;
@@ -471,6 +487,7 @@ async function rToday() {
     ${bdays.length ? `<h2>🎂 Birthdays this week</h2>${bdays.map(bdayCard).join('')}` : ''}
     <h2>✅ Things to do</h2>${todos.length ? todos.map(todoCard).join('') : '<p class="empty">Nothing on the list. Enjoy your day!</p>'}
     <h2>💵 Bills that need you</h2>${billsDue.length ? billsDue.map(billCard).join('') : '<p class="empty">All bills are fine right now.</p>'}
+    ${markedToday.map(paidCard).join('')}
     <details class="fold" id="fold-meals"><summary><span>🍽️ What I ate today</span><span class="sum">${mealSummary}</span></summary>${mealsToday(meals)}</details>
     <details class="fold" id="fold-meds"><summary><span>💊 Medicine today</span><span class="sum ${dueNow ? 'alert' : ''}">${medSummary}</span></summary>
       ${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
@@ -569,7 +586,7 @@ async function rBills() {
     ${active.map(billCard).join('') || '<p class="empty">No bills yet.</p>'}
     <h2>Recent history</h2>
     ${pays.length ? `<table><tr><th>Bill</th><th>For due date</th><th>Result</th><th>Amount</th><th>Marked</th></tr>${pays.map(p => `<tr><td>${esc(p.bills?.name)}</td><td>${fmtShortDate(p.due_date)}</td>
-      <td>${p.status === 'paid' ? '<span class="ok">Paid ✔</span>' : `<b style="color:var(--red)">Problem</b> ${esc(p.note || '')}`}</td><td>${p.amount != null ? money(p.amount) : ''}</td><td>${fmtTs(p.recorded_at)}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing marked yet.</p>'}
+      <td>${p.status === 'paid' ? '<span class="ok">Paid ✔</span>' : `<b style="color:var(--red)">Problem</b> ${esc(p.note || '')}`}</td><td>${p.amount != null ? money(p.amount) : ''}</td><td>${fmtTs(p.recorded_at)}${latestPay[p.bill_id] === p.id ? ` <button class="btn small ghost noprint" data-undopay="${p.id}">Undo</button>` : ''}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing marked yet.</p>'}
     ${familyEditor('bills', bills, BILL_FIELDS, b => `<b>${esc(b.name)}</b> ${b.fixed_amount ? money(b.amount) : 'varies'} · ${b.autopay ? 'autopay' : 'pays herself'} · ${b.frequency} · next ${fmtShortDate(b.next_due)}${b.active ? '' : ' (off)'}`)}`;
   wireBills(bills); wireEditor('bills', bills, BILL_FIELDS);
 }
