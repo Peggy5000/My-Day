@@ -306,6 +306,45 @@ function wireTodos() {
   on('[data-reopen]', 'click', async e => { await q(sb.from('todos').update({ done_at: null }).eq('id', Number(e.currentTarget.dataset.reopen))); render(); });
 }
 
+// ---------- refills ----------
+async function supplyList() {
+  const [meds, sup] = await Promise.all([
+    q(sb.from('medications').select('*').eq('active', true).order('name')),
+    q(sb.from('med_supply').select('*')),
+  ]);
+  const t = today();
+  return meds.filter(m => m.supply_count != null && (!m.end_date || m.end_date >= t)).map(m => {
+    const x = sup.find(y => y.id === m.id) || {};
+    const days = x.days_left == null ? null : Number(x.days_left);
+    return { m, remaining: x.remaining == null ? null : Number(x.remaining), days, low: days != null && days <= m.refill_warn_days };
+  }).sort((a, b) => (a.days ?? 1e9) - (b.days ?? 1e9));
+}
+function refillCard(r) {
+  const { m } = r;
+  const runOut = r.days != null ? fmtShortDate(addDays(today(), r.days)) : '';
+  const status = r.low ? (m.refill_ordered_on ? `Refill ordered ${fmtShortDate(m.refill_ordered_on)}. Remember to pick it up.` : '<b>Time to order a refill</b>') : '';
+  return `<div class="card ${r.low ? (m.refill_ordered_on ? 'warn' : 'bad') : ''}"><div class="main">
+    <div class="t">${esc(m.name)}</div>
+    <div class="s">${r.remaining} pills left · about ${r.days} days · runs out around ${runOut}</div>
+    ${status ? `<div class="s">${status}</div>` : ''}
+    ${r.low && (m.pharmacy || m.rx_number) ? `<div class="s">${esc(m.pharmacy || '')}${m.rx_number ? ' · Rx #' + esc(m.rx_number) : ''}</div>` : ''}</div>
+    <div class="row">${r.low && !m.refill_ordered_on ? `<button class="btn pri" data-ordered="${m.id}">I ordered it</button>` : ''}
+      <button class="btn ${r.low ? 'go' : 'ghost small'}" data-picked="${m.id}">Got new pills</button></div></div>`;
+}
+function wireRefills() {
+  on('[data-ordered]', 'click', async e => {
+    await q(sb.from('medications').update({ refill_ordered_on: today() }).eq('id', Number(e.currentTarget.dataset.ordered)));
+    toast('Marked as ordered'); render();
+  });
+  on('[data-picked]', 'click', async e => {
+    const n = prompt('How many pills are in the new bottle?');
+    if (n == null) return;
+    const num = Number(n); if (!num || num < 0) return alert('Please type a number, like 30.');
+    await q(sb.rpc('record_refill', { p_med_id: Number(e.currentTarget.dataset.picked), p_new_pills: num }));
+    toast('Refill added'); render();
+  });
+}
+
 // ---------- pages ----------
 async function rToday() {
   const t = today();
@@ -317,11 +356,13 @@ async function rToday() {
     q(sb.from('bp_readings').select('*').order('taken_at', { ascending: false }).limit(1)),
   ]);
   const meals = await q(sb.from('meals').select('*').eq('meal_date', t).order('eaten_at'));
+  const lowMeds = (await supplyList()).filter(r => r.low);
   const bdays = (await q(sb.from('birthdays').select('*'))).filter(b => nextBday(b).days <= 7).sort((a, b) => nextBday(a).days - nextBday(b).days);
   const billsDue = bills.filter(b => billState(b) !== 'ok');
   const bpToday = bp[0] && tsDate(bp[0].taken_at) === t;
   $app.innerHTML = `<h1>${fmtDate(t)}</h1>
     <h2>💊 Medicine today</h2>${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
+    ${lowMeds.length ? `<h2>💊 Refills needed</h2>${lowMeds.map(refillCard).join('')}` : ''}
     <h2>📅 Today and tomorrow</h2>${appts.length ? appts.map(apptCard).join('') : '<p class="empty">Nothing on the calendar today or tomorrow.</p>'}
     ${bdays.length ? `<h2>🎂 Birthdays this week</h2>${bdays.map(bdayCard).join('')}` : ''}
     <h2>🍽️ What I ate today</h2>${mealsToday(meals)}
@@ -332,15 +373,16 @@ async function rToday() {
       ? `<div class="t">Checked today: ${bp[0].systolic}/${bp[0].diastolic}</div><div class="s">at ${tsTime(bp[0].taken_at)}</div>`
       : `<div class="t">Not checked yet today</div>`}</div>
       <button class="btn pri" id="gobp">Write it down</button></div>`;
-  wireDoses(); wireBills(); wireTodos(); wireMeals();
+  wireDoses(); wireBills(); wireTodos(); wireMeals(); wireRefills();
   document.getElementById('gobp').onclick = () => { tab = 'bp'; location.hash = 'bp'; drawTabs(); render(); };
 }
 
 async function rMeds() {
-  const [doses, meds, hist] = await Promise.all([
+  const [doses, meds, hist, supply] = await Promise.all([
     dosesToday(),
     q(sb.from('medications').select('*').order('active', { ascending: false }).order('name')),
     q(sb.from('med_doses').select('*, medications(name)').gte('dose_date', addDays(today(), -14)).lt('dose_date', today()).order('dose_date', { ascending: false }).order('dose_time')),
+    supplyList(),
   ]);
   // expected doses for past days, to show what was missed
   const days = [...Array(7)].map((_, i) => addDays(today(), -(i + 1)));
@@ -354,10 +396,11 @@ async function rMeds() {
   }).join('');
   $app.innerHTML = `<h1>💊 Medicine</h1>
     <h2>Today</h2>${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
+    <h2>Pills left and refills</h2>${supply.length ? supply.map(refillCard).join('') : '<p class="empty">No pill counts yet. Add them under "Change this list".</p>'}
     <h2>Last 7 days</h2><table><tr><th>Day</th><th>Doses</th></tr>${rows}</table>
     <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print this</button></p>
     ${familyEditor('medications', meds, MED_FIELDS, m => `<b>${esc(m.name)}</b> ${esc(m.dose || '')} · ${(m.times || []).map(x => fmtTime(x.slice(0,5))).join(', ')}${m.end_date ? ' · ' + courseNote(m) : ' · ongoing'}${m.active ? '' : ' (stopped)'}`)}`;
-  wireDoses(); wireEditor('medications', meds, MED_FIELDS);
+  wireDoses(); wireRefills(); wireEditor('medications', meds, MED_FIELDS);
 }
 
 async function rBp() {
@@ -506,6 +549,11 @@ const MED_FIELDS = [
   { k: 'times', l: 'Times to take it (e.g. 8:00 AM, 6:00 PM)', type: 'times', req: 1 },
   { k: 'start_date', l: 'First day (leave blank if already taking it)', type: 'date' },
   { k: 'end_date', l: 'Last day (leave blank if ongoing, e.g. for antibiotics put the last day)', type: 'date' },
+  { k: 'supply_count', l: 'Pills on hand right now (for refill reminders; leave blank to skip)', type: 'number' },
+  { k: 'pills_per_dose', l: 'Pills per dose', type: 'number', def: 1, req: 1 },
+  { k: 'refill_warn_days', l: 'Remind to refill when this many days are left', type: 'number', def: 7, int: 1, req: 1 },
+  { k: 'pharmacy', l: 'Pharmacy (name and phone)' },
+  { k: 'rx_number', l: 'Prescription (Rx) number' },
   { k: 'active', l: 'Still taking this', type: 'bool', def: true },
 ];
 const BILL_FIELDS = [
