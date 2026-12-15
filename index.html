@@ -389,11 +389,22 @@ function bdayCard(b) {
     <div class="t">🎂 ${esc(b.name)}${n.age ? ` <span class="muted">turns ${n.age}</span>` : ''}</div>
     <div class="s">${n.days === 0 ? '<b>Today!</b>' : n.days === 1 ? 'Tomorrow' : `${fmtDate(n.date)} · in ${n.days} days`}${b.note ? ' · ' + esc(b.note) : ''}</div></div></div>`;
 }
+const ORD = ['first', 'second', 'third', 'fourth', 'fifth'];
+function repeatLabel(a) {
+  if (!a.repeat || a.repeat === 'none') return '';
+  const d = new Date(a.starts_at), wd = d.toLocaleDateString('en-US', { timeZone: tz(), weekday: 'long' });
+  const dom = Number(tsDate(a.starts_at).slice(8));
+  const lbl = { weekly: `Every ${wd}`, biweekly: `Every other ${wd}`, monthly_date: `Every month on the ${dom}${[, 'st', 'nd', 'rd'][dom % 10 > 3 || Math.floor(dom / 10) === 1 ? 0 : dom % 10] || 'th'}`,
+    monthly_weekday: `The ${ORD[Math.ceil(dom / 7) - 1]} ${wd} of every month`, yearly: 'Every year' }[a.repeat];
+  return '🔁 ' + lbl + (a.repeat_until ? ` until ${fmtShortDate(a.repeat_until)}` : '');
+}
+const calendar = (fromIso, toIso) => q(sb.rpc('calendar_between', { p_from: fromIso, p_to: toIso }));
 function apptCard(a) {
   const d = tsDate(a.starts_at);
   return `<div class="card ${d === today() ? 'warn' : ''}"><div class="main">
     <div class="t">${KIND_ICON[a.kind] || ''} ${esc(a.title)}</div>
     <div class="s">${relDay(d)} at ${tsTime(a.starts_at)}${a.location ? ' · ' + esc(a.location) : ''}</div>
+    ${a.repeat && a.repeat !== 'none' ? `<div class="s">${repeatLabel(a)}</div>` : ''}
     ${a.notes ? `<div class="s">${esc(a.notes)}</div>` : ''}</div></div>`;
 }
 function todoCard(t) {
@@ -462,7 +473,7 @@ async function rToday() {
   const t = today();
   const [doses, appts, bills, todos, bp] = await Promise.all([
     dosesToday(),
-    q(sb.from('appointments').select('*').gte('starts_at', localToUtc(t, '00:00')).lt('starts_at', localToUtc(addDays(t, 2), '00:00')).order('starts_at')),
+    calendar(localToUtc(t, '00:00'), localToUtc(addDays(t, 2), '00:00')),
     q(sb.from('bills').select('*').eq('active', true).order('next_due')),
     q(sb.from('todos').select('*').is('done_at', null).or(`due_date.is.null,due_date.lte.${t}`).order('due_date', { nullsFirst: false })),
     q(sb.from('bp_readings').select('*').order('taken_at', { ascending: false }).limit(1)),
@@ -592,21 +603,26 @@ async function rBills() {
 }
 
 async function rAppts() {
-  const [up, past, bdays] = await Promise.all([
-    q(sb.from('appointments').select('*').gte('starts_at', localToUtc(today(), '00:00')).order('starts_at')),
-    q(sb.from('appointments').select('*').lt('starts_at', localToUtc(today(), '00:00')).order('starts_at', { ascending: false }).limit(10)),
+  const t = today();
+  const [up, base, bdays] = await Promise.all([
+    calendar(localToUtc(t, '00:00'), localToUtc(addDays(t, 31), '00:00')),
+    q(sb.from('appointments').select('*').order('starts_at', { ascending: false }).limit(200)),
     q(sb.from('birthdays').select('*')),
   ]);
+  const repeating = base.filter(a => a.repeat !== 'none' && (!a.repeat_until || a.repeat_until >= t));
+  const editRows = base.filter(a => a.repeat !== 'none' || a.starts_at >= localToUtc(addDays(t, -60), '00:00'));
   bdays.sort((a, b) => nextBday(a).days - nextBday(b).days);
   $app.innerHTML = `<h1>📅 Calendar</h1>
-    <h2>Coming up</h2>
+    <h2>Next 30 days</h2>
     ${up.map(apptCard).join('') || '<p class="empty">Nothing coming up.</p>'}
+    ${repeating.length ? `<h2>🔁 Repeating events</h2>${repeating.map(a => `<div class="card"><div class="main"><div class="t">${KIND_ICON[a.kind] || ''} ${esc(a.title)}</div>
+      <div class="s">${repeatLabel(a)} at ${tsTime(a.starts_at)}${a.location ? ' · ' + esc(a.location) : ''}</div></div></div>`).join('')}` : ''}
     ${simpleAdd('appointments', 'Add to the calendar', APPT_FIELDS)}
-    ${familyEditor('appointments', [...up, ...past], APPT_FIELDS, a => `${KIND_ICON[a.kind] || ''} <b>${esc(a.title)}</b> · ${fmtTs(a.starts_at)}`)}
+    ${familyEditor('appointments', editRows, APPT_FIELDS, a => `${KIND_ICON[a.kind] || ''} <b>${esc(a.title)}</b> · ${a.repeat !== 'none' ? repeatLabel(a) + ', starting ' : ''}${fmtTs(a.starts_at)}`)}
     <h2>🎂 Birthdays</h2>
     ${bdays.map(bdayCard).join('') || '<p class="empty">No birthdays yet.</p>'}
     ${familyEditor('birthdays', bdays, BDAY_FIELDS, b => `<b>${esc(b.name)}</b> · ${MONTHS[b.month - 1]} ${b.day}${b.year ? ', ' + b.year : ''}`)}`;
-  wireSimpleAdd('appointments', APPT_FIELDS); wireEditor('appointments', [...up, ...past], APPT_FIELDS); wireEditor('birthdays', bdays, BDAY_FIELDS);
+  wireSimpleAdd('appointments', APPT_FIELDS); wireEditor('appointments', editRows, APPT_FIELDS); wireEditor('birthdays', bdays, BDAY_FIELDS);
 }
 
 async function rTodos() {
@@ -738,7 +754,10 @@ const BILL_FIELDS = [
 const APPT_FIELDS = [
   { k: 'title', l: 'What is it? (e.g. Dr. Smith, Dinner with Sue)', req: 1 },
   { k: 'kind', l: 'Kind', type: 'select', opts: [['appointment','🩺 Doctor or appointment'],['social','🎉 Dinner out, visit or party'],['other','📌 Something else']], def: 'appointment' }, { k: 'date', l: 'Date', type: 'date', req: 1 },
-  { k: 'time', l: 'Time', type: 'time', req: 1 }, { k: 'location', l: 'Where' }, { k: 'notes', l: 'Notes' },
+  { k: 'time', l: 'Time', type: 'time', req: 1 },
+  { k: 'repeat', l: 'Does it repeat?', type: 'select', def: 'none', opts: [['none','No, just once'],['weekly','Every week (same day)'],['biweekly','Every other week'],['monthly_weekday','Every month, same weekday (e.g. 2nd Tuesday)'],['monthly_date','Every month, same date (e.g. the 15th)'],['yearly','Every year']] },
+  { k: 'repeat_until', l: 'Stop repeating after (optional)', type: 'date' },
+  { k: 'location', l: 'Where' }, { k: 'notes', l: 'Notes' },
 ];
 const BDAY_FIELDS = [
   { k: 'name', l: 'Whose birthday?', req: 1 },
