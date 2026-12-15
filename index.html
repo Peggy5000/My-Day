@@ -28,7 +28,7 @@
   .clock { font-size: 1.1rem; }
   nav.tabs { display: grid; gap: 0.5rem; margin: 1rem 0; }
   nav.tabs { grid-template-columns: repeat(4, 1fr); }
-  @media (min-width: 900px) { nav.tabs { grid-template-columns: repeat(7, 1fr); } }
+  @media (min-width: 900px) { nav.tabs { grid-template-columns: repeat(8, 1fr); } }
   nav.tabs button { padding: 0.7rem 0.3rem; border: 3px solid var(--blue); background: #fff;
     color: var(--blue); border-radius: var(--radius); font-weight: 700; font-size: 0.95rem; }
   nav.tabs button .ic { display: block; font-size: 1.6rem; line-height: 1.1; }
@@ -102,7 +102,7 @@ const $app = document.getElementById('app');
 const $tabs = document.getElementById('tabs');
 const TABS = [
   ['today', '🏠', 'Today'], ['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'],
-  ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Calendar'], ['todos', '✅', 'To-Do'],
+  ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Calendar'], ['todos', '✅', 'To-Do'], ['contacts', '📞', 'Contacts'],
 ];
 let tab = location.hash.slice(1) || 'today';
 let settings = { timezone: 'America/New_York', mom_name: 'Mom', bill_warn_days: 5 };
@@ -189,7 +189,7 @@ function drawTabs() {
   $tabs.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; location.hash = tab; drawTabs(); render(); scrollTo(0, 0); });
 }
 window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k && k !== tab) { tab = k; drawTabs(); render(); } });
-async function render() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
+async function render() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, contacts: rContacts, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
 function on(sel, ev, fn) { $app.querySelectorAll(sel).forEach(el => el.addEventListener(ev, fn)); }
 
 // ---------- data ----------
@@ -553,6 +553,46 @@ async function rMeals() {
     <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print this</button></p>`;
   wireMeals();
 }
+
+// ---------- contacts ----------
+const CCATS = [['emergency','🚨 Emergency'],['family','👪 Family'],['friend','🙂 Friends'],['doctor','🩺 Doctors'],['pharmacy','💊 Pharmacy'],['service','🔧 Services and repairs'],['other','📌 Other']];
+const telLink = p => p ? `<a href="tel:${esc(p.replace(/[^0-9+]/g, ''))}" style="color:var(--blue);font-weight:800;font-size:1.3rem;text-decoration:none">📞 ${esc(p)}</a>` : '';
+function contactCard(c) {
+  return `<div class="card"><div class="main">
+    <div class="t">${c.favorite ? '⭐ ' : ''}${esc(c.name)}</div>
+    <div>${telLink(c.phone)}${c.phone2 ? ' &nbsp; ' + telLink(c.phone2) : ''}</div>
+    ${c.email ? `<div class="s">✉️ <a href="mailto:${esc(c.email)}">${esc(c.email)}</a></div>` : ''}
+    ${c.address ? `<div class="s">🏠 ${esc(c.address)}</div>` : ''}
+    ${c.notes ? `<div class="s">${esc(c.notes)}</div>` : ''}</div></div>`;
+}
+let contactSearch = '';
+async function rContacts() {
+  const all = await q(sb.from('contacts').select('*').order('name'));
+  const draw = () => {
+    const f = contactSearch.toLowerCase();
+    const list = all.filter(c => !f || [c.name, c.phone, c.notes, c.address].join(' ').toLowerCase().includes(f));
+    const favs = list.filter(c => c.favorite);
+    document.getElementById('clist').innerHTML =
+      (favs.length && !f ? `<h2>⭐ Favorites</h2>${favs.map(contactCard).join('')}` : '') +
+      CCATS.map(([k, l]) => { const g = list.filter(c => c.category === k); return g.length ? `<h2>${l}</h2>${g.map(contactCard).join('')}` : ''; }).join('') ||
+      '<p class="empty">No one found.</p>';
+  };
+  $app.innerHTML = `<h1>📞 Contacts</h1>
+    <label class="f noprint">Find someone<input id="csearch" type="search" placeholder="Type a name" value="${esc(contactSearch)}"></label>
+    <div id="clist"></div>
+    <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print phone list</button></p>
+    ${familyEditor('contacts', all, CONTACT_FIELDS, c => `<b>${esc(c.name)}</b> · ${esc(c.phone || '')}`)}`;
+  draw();
+  document.getElementById('csearch').addEventListener('input', e => { contactSearch = e.target.value; draw(); });
+  wireEditor('contacts', all, CONTACT_FIELDS);
+}
+const CONTACT_FIELDS = [
+  { k: 'name', l: 'Name', req: 1 },
+  { k: 'category', l: 'Group', type: 'select', opts: CCATS, def: 'family' },
+  { k: 'phone', l: 'Phone' }, { k: 'phone2', l: 'Second phone (optional)' },
+  { k: 'email', l: 'Email' }, { k: 'address', l: 'Address' }, { k: 'notes', l: 'Notes' },
+  { k: 'favorite', l: 'Show at the top (favorite)', type: 'bool' },
+];
 
 // ---------- editing (lists) ----------
 const MED_FIELDS = [
