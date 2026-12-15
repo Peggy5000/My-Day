@@ -351,13 +351,12 @@ function wireBills(bills) {
     const box = document.getElementById('billform-' + id);
     const pre = b.fixed_amount && b.amount != null ? Number(b.amount).toFixed(2) : '';
     box.innerHTML = `<div class="panel" style="margin:0.6rem 0 0">
-      <label class="f">How much was paid? ($)<input id="billamt-${id}" type="number" inputmode="decimal" step="0.01" min="0" value="${pre}" placeholder="For example: 87.45"></label>
+      <label class="f">How much was paid? (optional, you can leave it blank)<input id="billamt-${id}" type="number" inputmode="decimal" step="0.01" min="0" value="${pre}" placeholder="For example: 87.45"></label>
       <div class="row"><button class="btn go" id="billsave-${id}">Save</button><button class="btn ghost" id="billcancel-${id}">Cancel</button></div></div>`;
     const inp = document.getElementById('billamt-' + id); inp.focus();
     document.getElementById('billcancel-' + id).onclick = () => box.innerHTML = '';
     document.getElementById('billsave-' + id).onclick = async () => {
       const v = inp.value.trim();
-      if (v === '' && !confirm("You didn't enter an amount. Save without it?")) return;
       if (v !== '' && !(Number(v) >= 0)) return alert('Please type the amount as a number, like 87.45');
       await q(sb.rpc('record_bill_payment', { p_bill_id: id, p_status: 'paid', p_amount: v === '' ? null : Number(v) }));
       toast('Marked as paid'); render();
@@ -748,7 +747,7 @@ const BILL_FIELDS = [
   { k: 'autopay', l: 'Paid automatically (autopay)', type: 'bool' },
   { k: 'frequency', l: 'How often', type: 'select', opts: [['monthly','Every month'],['quarterly','Every 3 months'],['semiannual','Twice a year'],['annual','Once a year'],['once','Just once']], def: 'monthly' },
   { k: 'next_due', l: 'Next due date', type: 'date', req: 1 },
-  { k: 'remind_days', l: 'Start reminding this many days before it is due (e.g. 30 for taxes; blank = 5)', type: 'number', int: 1 },
+  { k: 'remind_days', l: 'Bills she pays herself only: start reminding this many days before it is due (e.g. 30 for taxes; blank = 5). Autopay bills ignore this.', type: 'number', int: 1 },
   { k: 'how_to_pay', l: 'How to pay it' }, { k: 'notes', l: 'Notes (e.g. which account)' },
   { k: 'active', l: 'Still active', type: 'bool', def: true },
 ];
