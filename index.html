@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Day</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1f4e79">
+<style>
+  :root {
+    --bg: #fbf8f3; --card: #ffffff; --ink: #1a1a1a; --muted: #4a4a4a;
+    --blue: #1f4e79; --blue-l: #e3eef8; --green: #1d6b3a; --green-l: #e2f3e7;
+    --amber: #8a5a00; --amber-l: #fff1d6; --red: #a3261b; --red-l: #fde5e2;
+    --line: #d9d3c7; --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 22px; }
+  @media (min-width: 900px) { html { font-size: 26px; } }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", Verdana, Arial, sans-serif; line-height: 1.45; }
+  button, input, select, textarea { font: inherit; }
+  button { cursor: pointer; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0.8rem 1rem 4rem; }
+  header.top { background: var(--blue); color: #fff; padding: 0.8rem 1rem; }
+  header.top .wrap { padding: 0; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  .hello { font-size: 1.5rem; font-weight: 700; }
+  .clock { font-size: 1.1rem; }
+  nav.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin: 1rem 0; }
+  @media (min-width: 900px) { nav.tabs { grid-template-columns: repeat(6, 1fr); } }
+  nav.tabs button { padding: 0.7rem 0.3rem; border: 3px solid var(--blue); background: #fff;
+    color: var(--blue); border-radius: var(--radius); font-weight: 700; font-size: 0.95rem; }
+  nav.tabs button .ic { display: block; font-size: 1.6rem; line-height: 1.1; }
+  nav.tabs button.on { background: var(--blue); color: #fff; }
+  h1 { font-size: 1.6rem; margin: 0.6rem 0; }
+  h2 { font-size: 1.25rem; margin: 1.2rem 0 0.5rem; }
+  .card { background: var(--card); border: 2px solid var(--line); border-radius: var(--radius);
+    padding: 0.8rem 1rem; margin: 0.6rem 0; display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .card .main { flex: 1 1 14rem; }
+  .card .t { font-weight: 700; font-size: 1.1rem; }
+  .card .s { color: var(--muted); }
+  .card.done { background: var(--green-l); border-color: #9fd0ae; }
+  .card.warn { background: var(--amber-l); border-color: #e9c77d; }
+  .card.bad { background: var(--red-l); border-color: #e7a39b; }
+  .btn { border: none; border-radius: 12px; padding: 0.6rem 1.1rem; font-weight: 700; min-height: 2.6rem; }
+  .btn.go { background: var(--green); color: #fff; }
+  .btn.pri { background: var(--blue); color: #fff; }
+  .btn.ghost { background: #fff; color: var(--blue); border: 2px solid var(--blue); }
+  .btn.danger { background: #fff; color: var(--red); border: 2px solid var(--red); }
+  .btn.small { font-size: 0.8rem; min-height: 0; padding: 0.35rem 0.7rem; }
+  .row { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+  .ok { color: var(--green); font-weight: 700; }
+  .empty { color: var(--muted); font-style: italic; padding: 0.4rem 0; }
+  label.f { display: block; margin: 0.5rem 0; font-weight: 700; }
+  label.f input, label.f select, label.f textarea { display: block; width: 100%; margin-top: 0.2rem;
+    padding: 0.5rem 0.6rem; border: 2px solid #8a8a8a; border-radius: 10px; background: #fff; }
+  label.f input[type=checkbox] { display: inline; width: auto; transform: scale(1.6); margin-right: 0.6rem; }
+  .bp-in { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; }
+  .bp-in input { font-size: 2rem; text-align: center; }
+  .bp-big { font-size: 1.6rem; font-weight: 800; }
+  .badge { display: inline-block; padding: 0.05rem 0.55rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; }
+  .badge.auto { background: var(--blue-l); color: var(--blue); }
+  .badge.man { background: var(--amber-l); color: var(--amber); }
+  .panel { background: #fff; border: 3px solid var(--blue); border-radius: var(--radius); padding: 1rem; margin: 1rem 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 0.35rem 0.4rem; border-bottom: 1px solid var(--line); }
+  .muted { color: var(--muted); }
+  .family { margin-top: 2rem; border-top: 3px dashed var(--line); padding-top: 0.5rem; }
+  .family summary { cursor: pointer; font-weight: 700; color: var(--blue); font-size: 1rem; }
+  .toast { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); background: var(--green);
+    color: #fff; padding: 0.8rem 1.4rem; border-radius: 999px; font-weight: 700; font-size: 1.1rem; display: none; z-index: 9; }
+  .login { max-width: 34rem; margin: 2rem auto; }
+  svg.chart { width: 100%; height: auto; background: #fff; border: 2px solid var(--line); border-radius: var(--radius); }
+  :focus-visible { outline: 4px solid #f0a500; outline-offset: 2px; }
+  @media print {
+    header.top, nav.tabs, .noprint, .family, .btn { display: none !important; }
+    html { font-size: 14px; } .card { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="hello" id="hello">My Day</div>
+  <div class="clock" id="clock"></div>
+</div></header>
+<div class="wrap">
+  <nav class="tabs" id="tabs" hidden></nav>
+  <main id="app"><p class="empty">Loading…</p></main>
+</div>
+<div class="toast" id="toast"></div>
+<p class="wrap noprint muted" style="font-size:0.7rem"><a href="#" id="signout">Sign out</a></p>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const SUPABASE_URL = 'https://lbsaohpwicuhuorsynnl.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_FRyWdwxDqR1_3Msba1Slaw_gpt4JKze';
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+const $app = document.getElementById('app');
+const $tabs = document.getElementById('tabs');
+const TABS = [
+  ['today', '🏠', 'Today'], ['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'],
+  ['bills', '💵', 'Bills'], ['appts', '📅', 'Appointments'], ['todos', '✅', 'To-Do'],
+];
+let tab = location.hash.slice(1) || 'today';
+let settings = { timezone: 'America/New_York', mom_name: 'Mom', bill_warn_days: 5 };
+let me = null;
+
+// ---------- helpers ----------
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tz = () => settings.timezone;
+function localParts(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz(), year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' })
+    .formatToParts(d).map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+const today = () => localParts().date;
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); };
+const fmtDate = iso => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
+const fmtShortDate = iso => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+const fmtTime = hhmm => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2,'0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const fmtTs = ts => new Date(ts).toLocaleString('en-US', { timeZone: tz(), weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const tsDate = ts => localParts(new Date(ts)).date;
+const tsTime = ts => new Date(ts).toLocaleTimeString('en-US', { timeZone: tz(), hour: 'numeric', minute: '2-digit' });
+const money = n => n == null ? '' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function relDay(iso) {
+  const t = today(); if (iso === t) return 'Today'; if (iso === addDays(t, 1)) return 'Tomorrow'; if (iso === addDays(t, -1)) return 'Yesterday';
+  return fmtDate(iso);
+}
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 2500); }
+async function q(p) { const { data, error } = await p; if (error) { alert('Sorry, something went wrong: ' + error.message); throw error; } return data; }
+// local wall time in settings tz -> ISO UTC
+function localToUtc(dateIso, hhmm) {
+  const guess = new Date(`${dateIso}T${hhmm}:00Z`);
+  const lp = localParts(guess); const asIf = new Date(`${lp.date}T${lp.time}:00Z`);
+  return new Date(guess.getTime() - (asIf - guess)).toISOString();
+}
+
+function tick() {
+  const now = new Date();
+  document.getElementById('clock').textContent = now.toLocaleString('en-US', { timeZone: tz(), weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const h = Number(localParts(now).time.slice(0,2));
+  const part = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  document.getElementById('hello').textContent = me ? `${part}, ${me.name}` : 'My Day';
+}
+setInterval(tick, 20000);
+
+// ---------- auth ----------
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return showLogin();
+  const email = session.user.email;
+  const rows = await sb.from('members').select('*');
+  me = (rows.data || []).find(m => m.email.toLowerCase() === email.toLowerCase());
+  if (!me) {
+    $app.innerHTML = `<div class="panel login"><h1>Almost there</h1><p>You're signed in as <b>${esc(email)}</b>, but this account hasn't been added yet. Ask Reign to add you.</p>
+      <button class="btn ghost" id="out">Sign out</button></div>`;
+    document.getElementById('out').onclick = () => sb.auth.signOut().then(() => location.reload());
+    return;
+  }
+  const s = await q(sb.from('settings').select('*').eq('id', 1).single()); settings = s;
+  $tabs.hidden = false; drawTabs(); tick(); render();
+  setInterval(() => { if (!document.querySelector('input:focus, textarea:focus, select:focus')) render(); }, 60000);
+}
+function showLogin(mode = 'in') {
+  $tabs.hidden = true;
+  $app.innerHTML = `<div class="panel login"><h1>${mode === 'in' ? 'Sign in' : 'Make an account'}</h1>
+    <label class="f">Email<input id="em" type="email" autocomplete="username"></label>
+    <label class="f">Password<input id="pw" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}"></label>
+    <div class="row"><button class="btn pri" id="go">${mode === 'in' ? 'Sign in' : 'Make account'}</button>
+    <button class="btn ghost small" id="sw">${mode === 'in' ? 'First time? Make an account' : 'Back to sign in'}</button></div>
+    <p class="muted" id="msg"></p></div>`;
+  document.getElementById('sw').onclick = () => showLogin(mode === 'in' ? 'up' : 'in');
+  document.getElementById('go').onclick = async () => {
+    const email = document.getElementById('em').value.trim(), password = document.getElementById('pw').value;
+    const msg = document.getElementById('msg');
+    const r = mode === 'in' ? await sb.auth.signInWithPassword({ email, password }) : await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.href.split('#')[0] } });
+    if (r.error) { msg.textContent = r.error.message; return; }
+    if (mode === 'up' && !r.data.session) { msg.textContent = 'Check your email for a link to confirm, then come back and sign in.'; return; }
+    location.reload();
+  };
+}
+
+// ---------- nav ----------
+function drawTabs() {
+  $tabs.innerHTML = TABS.map(([k, ic, l]) => `<button data-k="${k}" class="${k === tab ? 'on' : ''}"><span class="ic">${ic}</span>${l}</button>`).join('');
+  $tabs.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; location.hash = tab; drawTabs(); render(); scrollTo(0, 0); });
+}
+window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k && k !== tab) { tab = k; drawTabs(); render(); } });
+async function render() { const f = { today: rToday, meds: rMeds, bp: rBp, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
+function on(sel, ev, fn) { $app.querySelectorAll(sel).forEach(el => el.addEventListener(ev, fn)); }
+
+// ---------- data ----------
+async function dosesToday() {
+  const t = today();
+  const [meds, taken] = await Promise.all([
+    q(sb.from('medications').select('*').eq('active', true).order('name')),
+    q(sb.from('med_doses').select('*').eq('dose_date', t)),
+  ]);
+  const list = [];
+  for (const m of meds) for (const tm of (m.times || []).slice().sort()) {
+    const hhmm = tm.slice(0, 5);
+    const d = taken.find(x => x.medication_id === m.id && x.dose_time.slice(0, 5) === hhmm);
+    list.push({ med: m, time: hhmm, taken: d });
+  }
+  return list.sort((a, b) => a.time.localeCompare(b.time) || a.med.name.localeCompare(b.med.name));
+}
+function doseCard(d) {
+  const now = localParts().time;
+  const late = !d.taken && now > d.time;
+  return `<div class="card ${d.taken ? 'done' : late ? 'warn' : ''}"><div class="main">
+      <div class="t">${esc(d.med.name)} <span class="muted">${esc(d.med.dose || '')}</span></div>
+      <div class="s">${fmtTime(d.time)}${d.med.instructions ? ' · ' + esc(d.med.instructions) : ''}</div></div>
+      ${d.taken ? `<div class="ok">✔ Taken at ${tsTime(d.taken.taken_at)} <button class="btn small ghost" data-undo="${d.taken.id}">Undo</button></div>`
+                : `<button class="btn go" data-take="${d.med.id}" data-time="${d.time}">I took it</button>`}
+    </div>`;
+}
+function wireDoses() {
+  on('[data-take]', 'click', async e => {
+    const b = e.currentTarget;
+    await q(sb.from('med_doses').insert({ medication_id: Number(b.dataset.take), dose_date: today(), dose_time: b.dataset.time, recorded_by: me.email }));
+    toast('Saved. Thank you!'); render();
+  });
+  on('[data-undo]', 'click', async e => {
+    if (!confirm('Mark this as NOT taken?')) return;
+    await q(sb.from('med_doses').delete().eq('id', Number(e.currentTarget.dataset.undo))); render();
+  });
+}
+function billState(b) {
+  const t = today(), warn = addDays(t, settings.bill_warn_days);
+  if (b.autopay) return b.next_due < t ? 'check' : 'ok';
+  if (b.next_due < t) return 'overdue';
+  if (b.next_due <= warn) return 'soon';
+  return 'ok';
+}
+function billCard(b) {
+  const st = billState(b);
+  const cls = { check: 'warn', overdue: 'bad', soon: 'warn', ok: '' }[st];
+  const note = {
+    check: `Autopay was due ${fmtShortDate(b.next_due)}. Did it go through?`,
+    overdue: `Was due ${fmtDate(b.next_due)}`,
+    soon: `Due ${relDay(b.next_due)}`,
+    ok: b.autopay ? `Autopay on ${fmtShortDate(b.next_due)}` : `Due ${fmtDate(b.next_due)}`,
+  }[st];
+  const btns = st === 'check'
+    ? `<button class="btn go" data-pay="${b.id}">Yes, it went through</button><button class="btn danger" data-prob="${b.id}">Something's wrong</button>`
+    : !b.autopay ? `<button class="btn go" data-pay="${b.id}">I paid it</button>` : '';
+  return `<div class="card ${cls}"><div class="main">
+    <div class="t">${esc(b.name)} <span class="badge ${b.autopay ? 'auto' : 'man'}">${b.autopay ? 'Autopay' : 'Pay myself'}</span></div>
+    <div class="s">${money(b.amount)} · ${note}</div>
+    ${b.how_to_pay && !b.autopay ? `<div class="s">How: ${esc(b.how_to_pay)}</div>` : ''}
+    ${b.notes ? `<div class="s">${esc(b.notes)}</div>` : ''}</div>
+    <div class="row">${btns}</div></div>`;
+}
+function wireBills() {
+  on('[data-pay]', 'click', async e => {
+    await q(sb.rpc('record_bill_payment', { p_bill_id: Number(e.currentTarget.dataset.pay), p_status: 'paid' }));
+    toast('Marked as paid'); render();
+  });
+  on('[data-prob]', 'click', async e => {
+    const note = prompt('What looks wrong? (optional)') ?? '';
+    await q(sb.rpc('record_bill_payment', { p_bill_id: Number(e.currentTarget.dataset.prob), p_status: 'problem', p_note: note }));
+    toast('Noted. Reign will see this.'); render();
+  });
+}
+function apptCard(a) {
+  const d = tsDate(a.starts_at);
+  return `<div class="card ${d === today() ? 'warn' : ''}"><div class="main">
+    <div class="t">${esc(a.title)}</div>
+    <div class="s">${relDay(d)} at ${tsTime(a.starts_at)}${a.location ? ' · ' + esc(a.location) : ''}</div>
+    ${a.notes ? `<div class="s">${esc(a.notes)}</div>` : ''}</div></div>`;
+}
+function todoCard(t) {
+  return `<div class="card ${t.done_at ? 'done' : ''}"><div class="main"><div class="t">${esc(t.title)}</div>
+    ${t.due_date ? `<div class="s">${t.done_at ? 'Done' : 'Due ' + relDay(t.due_date)}</div>` : ''}</div>
+    ${t.done_at ? `<button class="btn small ghost" data-reopen="${t.id}">Not done</button>` : `<button class="btn go" data-done="${t.id}">Done</button>`}</div>`;
+}
+function wireTodos() {
+  on('[data-done]', 'click', async e => { await q(sb.from('todos').update({ done_at: new Date().toISOString() }).eq('id', Number(e.currentTarget.dataset.done))); toast('Nice job!'); render(); });
+  on('[data-reopen]', 'click', async e => { await q(sb.from('todos').update({ done_at: null }).eq('id', Number(e.currentTarget.dataset.reopen))); render(); });
+}
+
+// ---------- pages ----------
+async function rToday() {
+  const t = today();
+  const [doses, appts, bills, todos, bp] = await Promise.all([
+    dosesToday(),
+    q(sb.from('appointments').select('*').gte('starts_at', localToUtc(t, '00:00')).lt('starts_at', localToUtc(addDays(t, 2), '00:00')).order('starts_at')),
+    q(sb.from('bills').select('*').eq('active', true).order('next_due')),
+    q(sb.from('todos').select('*').is('done_at', null).or(`due_date.is.null,due_date.lte.${t}`).order('due_date', { nullsFirst: false })),
+    q(sb.from('bp_readings').select('*').order('taken_at', { ascending: false }).limit(1)),
+  ]);
+  const billsDue = bills.filter(b => billState(b) !== 'ok');
+  const bpToday = bp[0] && tsDate(bp[0].taken_at) === t;
+  $app.innerHTML = `<h1>${fmtDate(t)}</h1>
+    <h2>💊 Medicine today</h2>${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
+    <h2>📅 Appointments today and tomorrow</h2>${appts.length ? appts.map(apptCard).join('') : '<p class="empty">Nothing today or tomorrow.</p>'}
+    <h2>💵 Bills that need you</h2>${billsDue.length ? billsDue.map(billCard).join('') : '<p class="empty">All bills are fine right now.</p>'}
+    <h2>✅ Things to do</h2>${todos.length ? todos.map(todoCard).join('') : '<p class="empty">Nothing on the list. Enjoy your day!</p>'}
+    <h2>❤️ Blood pressure</h2>
+    <div class="card ${bpToday ? 'done' : ''}"><div class="main">${bpToday
+      ? `<div class="t">Checked today: ${bp[0].systolic}/${bp[0].diastolic}</div><div class="s">at ${tsTime(bp[0].taken_at)}</div>`
+      : `<div class="t">Not checked yet today</div>`}</div>
+      <button class="btn pri" id="gobp">Write it down</button></div>`;
+  wireDoses(); wireBills(); wireTodos();
+  document.getElementById('gobp').onclick = () => { tab = 'bp'; location.hash = 'bp'; drawTabs(); render(); };
+}
+
+async function rMeds() {
+  const [doses, meds, hist] = await Promise.all([
+    dosesToday(),
+    q(sb.from('medications').select('*').order('active', { ascending: false }).order('name')),
+    q(sb.from('med_doses').select('*, medications(name)').gte('dose_date', addDays(today(), -14)).lt('dose_date', today()).order('dose_date', { ascending: false }).order('dose_time')),
+  ]);
+  // expected doses for past days, to show what was missed
+  const days = [...Array(7)].map((_, i) => addDays(today(), -(i + 1)));
+  const rows = days.map(d => {
+    const items = [];
+    for (const m of meds.filter(m => m.active)) for (const tm of m.times || []) {
+      const hit = hist.find(h => h.medication_id === m.id && h.dose_date === d && h.dose_time === tm);
+      items.push(`${hit ? '✔' : '✘'} ${esc(m.name)} ${fmtTime(tm.slice(0,5))}${hit ? '' : ' (not marked)'}`);
+    }
+    return `<tr><td><b>${relDay(d)}</b></td><td>${items.join('<br>') || '—'}</td></tr>`;
+  }).join('');
+  $app.innerHTML = `<h1>💊 Medicine</h1>
+    <h2>Today</h2>${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
+    <h2>Last 7 days</h2><table><tr><th>Day</th><th>Doses</th></tr>${rows}</table>
+    <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print this</button></p>
+    ${familyEditor('medications', meds, MED_FIELDS, m => `<b>${esc(m.name)}</b> ${esc(m.dose || '')} · ${(m.times || []).map(x => fmtTime(x.slice(0,5))).join(', ')}${m.active ? '' : ' (stopped)'}`)}`;
+  wireDoses(); wireEditor('medications', meds, MED_FIELDS);
+}
+
+async function rBp() {
+  const list = await q(sb.from('bp_readings').select('*').order('taken_at', { ascending: false }).limit(90));
+  const high = r => r.systolic >= 140 || r.diastolic >= 90;
+  const low = r => r.systolic < 90 || r.diastolic < 60;
+  $app.innerHTML = `<h1>❤️ Blood Pressure</h1>
+    <div class="panel noprint"><h2 style="margin-top:0">Write down a new reading</h2>
+      <div class="bp-in">
+        <label class="f">Top number<input id="sys" type="number" inputmode="numeric" min="50" max="260" placeholder="120"></label>
+        <label class="f">Bottom number<input id="dia" type="number" inputmode="numeric" min="30" max="180" placeholder="80"></label>
+        <label class="f">Pulse<input id="pul" type="number" inputmode="numeric" min="20" max="220" placeholder="70"></label>
+      </div>
+      <label class="f">Note (optional)<input id="bpn" type="text" placeholder="For example: felt dizzy"></label>
+      <button class="btn go" id="savebp">Save reading</button></div>
+    <h2>Last 30 days</h2>${bpChart(list)}
+    <h2>All readings</h2>
+    <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print for the doctor</button></p>
+    <table><tr><th>When</th><th>Reading</th><th>Pulse</th><th>Note</th><th class="noprint"></th></tr>
+    ${list.map(r => `<tr><td>${fmtTs(r.taken_at)}</td><td class="bp-big" style="font-size:1rem;color:${high(r) ? 'var(--red)' : low(r) ? 'var(--amber)' : 'inherit'}">${r.systolic}/${r.diastolic}</td>
+      <td>${r.pulse ?? ''}</td><td>${esc(r.note || '')}</td><td class="noprint"><button class="btn small danger" data-delbp="${r.id}">Delete</button></td></tr>`).join('')}</table>
+    <p class="muted">Readings above 140/90 are shown in red and below 90/60 in amber, so they're easy to spot. Ask her doctor what numbers to watch for.</p>`;
+  document.getElementById('savebp').onclick = async () => {
+    const sys = Number(document.getElementById('sys').value), dia = Number(document.getElementById('dia').value), pul = document.getElementById('pul').value;
+    if (!sys || !dia) return alert('Please fill in the top and bottom numbers.');
+    if (dia >= sys) return alert('The top number should be bigger than the bottom number. Please check them.');
+    await q(sb.from('bp_readings').insert({ systolic: sys, diastolic: dia, pulse: pul ? Number(pul) : null, note: document.getElementById('bpn').value || null, recorded_by: me.email }));
+    toast(`Saved ${sys}/${dia}`); render();
+  };
+  on('[data-delbp]', 'click', async e => { if (confirm('Delete this reading?')) { await q(sb.from('bp_readings').delete().eq('id', Number(e.currentTarget.dataset.delbp))); render(); } });
+}
+function bpChart(list) {
+  const since = Date.now() - 30 * 864e5;
+  const pts = list.filter(r => new Date(r.taken_at).getTime() >= since).reverse();
+  if (pts.length < 2) return '<p class="empty">The chart appears after two readings.</p>';
+  const W = 800, H = 300, L = 50, R = 15, T = 15, B = 35, lo = 50, hi = 190;
+  const t0 = since, t1 = Date.now();
+  const x = ts => L + (new Date(ts).getTime() - t0) / (t1 - t0) * (W - L - R);
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const line = (k, c) => `<polyline fill="none" stroke="${c}" stroke-width="3" points="${pts.map(p => `${x(p.taken_at).toFixed(1)},${y(p[k]).toFixed(1)}`).join(' ')}"/>` +
+    pts.map(p => `<circle cx="${x(p.taken_at).toFixed(1)}" cy="${y(p[k]).toFixed(1)}" r="5" fill="${c}"/>`).join('');
+  const grid = [60, 80, 100, 120, 140, 160, 180].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e6e1d6"/><text x="${L - 8}" y="${y(v) + 5}" font-size="14" text-anchor="end" fill="#555">${v}</text>`).join('');
+  const ref = `<line x1="${L}" x2="${W - R}" y1="${y(140)}" y2="${y(140)}" stroke="#a3261b" stroke-dasharray="6 5"/><line x1="${L}" x2="${W - R}" y1="${y(90)}" y2="${y(90)}" stroke="#a3261b" stroke-dasharray="6 5"/>`;
+  const xl = [30, 20, 10, 0].map(dago => { const ts = Date.now() - dago * 864e5; return `<text x="${x(ts)}" y="${H - 10}" font-size="14" text-anchor="middle" fill="#555">${dago ? fmtShortDate(tsDate(ts)) : 'Today'}</text>`; }).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Blood pressure over the last 30 days">${grid}${ref}${line('systolic', '#1f4e79')}${line('diastolic', '#c76a00')}${xl}</svg>
+    <div class="row muted" style="font-size:0.85rem"><span style="color:#1f4e79">● Top number</span><span style="color:#c76a00">● Bottom number</span><span style="color:#a3261b">- - 140 and 90</span></div>`;
+}
+
+async function rBills() {
+  const [bills, pays] = await Promise.all([
+    q(sb.from('bills').select('*').order('active', { ascending: false }).order('next_due')),
+    q(sb.from('bill_payments').select('*, bills(name)').order('recorded_at', { ascending: false }).limit(25)),
+  ]);
+  const active = bills.filter(b => b.active);
+  $app.innerHTML = `<h1>💵 Bills</h1>
+    ${active.map(billCard).join('') || '<p class="empty">No bills yet.</p>'}
+    <h2>Recent history</h2>
+    ${pays.length ? `<table><tr><th>Bill</th><th>For due date</th><th>Result</th><th>Marked</th></tr>${pays.map(p => `<tr><td>${esc(p.bills?.name)}</td><td>${fmtShortDate(p.due_date)}</td>
+      <td>${p.status === 'paid' ? '<span class="ok">Paid ✔</span>' : `<b style="color:var(--red)">Problem</b> ${esc(p.note || '')}`}</td><td>${fmtTs(p.recorded_at)}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing marked yet.</p>'}
+    ${familyEditor('bills', bills, BILL_FIELDS, b => `<b>${esc(b.name)}</b> ${money(b.amount)} · ${b.autopay ? 'autopay' : 'pays herself'} · ${b.frequency} · next ${fmtShortDate(b.next_due)}${b.active ? '' : ' (off)'}`)}`;
+  wireBills(); wireEditor('bills', bills, BILL_FIELDS);
+}
+
+async function rAppts() {
+  const [up, past] = await Promise.all([
+    q(sb.from('appointments').select('*').gte('starts_at', localToUtc(today(), '00:00')).order('starts_at')),
+    q(sb.from('appointments').select('*').lt('starts_at', localToUtc(today(), '00:00')).order('starts_at', { ascending: false }).limit(10)),
+  ]);
+  $app.innerHTML = `<h1>📅 Appointments</h1>
+    ${up.map(apptCard).join('') || '<p class="empty">No appointments coming up.</p>'}
+    ${simpleAdd('appointments', 'Add an appointment', APPT_FIELDS)}
+    ${familyEditor('appointments', [...up, ...past], APPT_FIELDS, a => `<b>${esc(a.title)}</b> · ${fmtTs(a.starts_at)}`)}`;
+  wireSimpleAdd('appointments', APPT_FIELDS); wireEditor('appointments', [...up, ...past], APPT_FIELDS);
+}
+
+async function rTodos() {
+  const [open, done] = await Promise.all([
+    q(sb.from('todos').select('*').is('done_at', null).order('due_date', { nullsFirst: false }).order('created_at')),
+    q(sb.from('todos').select('*').not('done_at', 'is', null).order('done_at', { ascending: false }).limit(10)),
+  ]);
+  $app.innerHTML = `<h1>✅ To-Do</h1>
+    ${open.map(todoCard).join('') || '<p class="empty">Nothing on the list.</p>'}
+    ${simpleAdd('todos', 'Add something to do', TODO_FIELDS)}
+    <h2>Recently done</h2>${done.map(todoCard).join('') || '<p class="empty">None yet.</p>'}
+    ${familyEditor('todos', [...open, ...done], TODO_FIELDS, t => `<b>${esc(t.title)}</b>${t.due_date ? ' · ' + fmtShortDate(t.due_date) : ''}`)}`;
+  wireTodos(); wireSimpleAdd('todos', TODO_FIELDS); wireEditor('todos', [...open, ...done], TODO_FIELDS);
+}
+
+// ---------- editing (lists) ----------
+const MED_FIELDS = [
+  { k: 'name', l: 'Medicine name', req: 1 }, { k: 'dose', l: 'Dose (e.g. 10 mg, 1 pill)' },
+  { k: 'instructions', l: 'Instructions (e.g. with food)' },
+  { k: 'times', l: 'Times to take it (e.g. 8:00 AM, 6:00 PM)', type: 'times', req: 1 },
+  { k: 'active', l: 'Still taking this', type: 'bool', def: true },
+];
+const BILL_FIELDS = [
+  { k: 'name', l: 'Bill name', req: 1 }, { k: 'amount', l: 'Usual amount ($)', type: 'number' },
+  { k: 'autopay', l: 'Paid automatically (autopay)', type: 'bool' },
+  { k: 'frequency', l: 'How often', type: 'select', opts: [['monthly','Every month'],['quarterly','Every 3 months'],['semiannual','Twice a year'],['annual','Once a year'],['once','Just once']], def: 'monthly' },
+  { k: 'next_due', l: 'Next due date', type: 'date', req: 1 },
+  { k: 'how_to_pay', l: 'How to pay it' }, { k: 'notes', l: 'Notes (e.g. which account)' },
+  { k: 'active', l: 'Still active', type: 'bool', def: true },
+];
+const APPT_FIELDS = [
+  { k: 'title', l: 'What is it? (e.g. Dr. Smith)', req: 1 }, { k: 'date', l: 'Date', type: 'date', req: 1 },
+  { k: 'time', l: 'Time', type: 'time', req: 1 }, { k: 'location', l: 'Where' }, { k: 'notes', l: 'Notes' },
+];
+const TODO_FIELDS = [{ k: 'title', l: 'What needs doing?', req: 1 }, { k: 'due_date', l: 'By when (optional)', type: 'date' }];
+
+function parseTimes(s) {
+  return s.split(/[,;]+/).map(x => x.trim()).filter(Boolean).map(x => {
+    const m = x.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm|a|p)?$/i); if (!m) throw new Error(`I couldn't read the time "${x}"`);
+    let h = Number(m[1]); const mi = m[2] || '00'; const ap = (m[3] || '').toLowerCase();
+    if (ap.startsWith('p') && h < 12) h += 12; if (ap.startsWith('a') && h === 12) h = 0;
+    if (h > 23 || Number(mi) > 59) throw new Error(`I couldn't read the time "${x}"`);
+    return `${String(h).padStart(2, '0')}:${mi}`;
+  });
+}
+function fieldHtml(table, f, row) {
+  const id = `f-${table}-${f.k}`;
+  let v = row ? row[f.k] : f.def;
+  if (table.endsWith('appointments') && row) { if (f.k === 'date') v = tsDate(row.starts_at); if (f.k === 'time') v = new Date(row.starts_at).toLocaleTimeString('en-GB', { timeZone: tz(), hour: '2-digit', minute: '2-digit' }); }
+  if (f.type === 'bool') return `<label class="f"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}>${f.l}</label>`;
+  if (f.type === 'select') return `<label class="f">${f.l}<select id="${id}">${f.opts.map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
+  if (f.type === 'times') v = (v || []).map(x => fmtTime(x.slice(0, 5))).join(', ');
+  const type = f.type === 'times' ? 'text' : (f.type || 'text');
+  return `<label class="f">${f.l}<input id="${id}" type="${type}" ${f.type === 'number' ? 'step="0.01"' : ''} value="${esc(v ?? '')}"></label>`;
+}
+function readFields(table, fields) {
+  const out = {};
+  for (const f of fields) {
+    const el = document.getElementById(`f-${table}-${f.k}`);
+    let v = f.type === 'bool' ? el.checked : el.value.trim();
+    if (f.req && (v === '' || v == null)) throw new Error(`Please fill in "${f.l}"`);
+    if (f.type === 'number') v = v === '' ? null : Number(v);
+    if (f.type === 'date' && v === '') v = null;
+    if (f.type === 'times') v = parseTimes(v);
+    if (f.type !== 'bool' && v === '') v = null;
+    out[f.k] = v;
+  }
+  if (table.endsWith('appointments')) { out.starts_at = localToUtc(out.date, out.time); delete out.date; delete out.time; }
+  return out;
+}
+function simpleAdd(table, label, fields) {
+  return `<details class="panel noprint" id="add-${table}"><summary class="btn pri" style="display:inline-block;list-style:none">➕ ${label}</summary>
+    ${fields.map(f => fieldHtml(table, f)).join('')}<button class="btn go" id="save-${table}">Save</button></details>`;
+}
+function wireSimpleAdd(table, fields) {
+  const b = document.getElementById(`save-${table}`); if (!b) return;
+  b.onclick = async () => {
+    let row; try { row = readFields(table, fields); } catch (e) { return alert(e.message); }
+    await q(sb.from(table).insert(row)); toast('Added'); render();
+  };
+}
+function familyEditor(table, rows, fields, summary) {
+  return `<details class="family noprint" id="fam-${table}"><summary>✏️ Change this list</summary>
+    <p class="muted">Add, change or remove items. Changes show up right away on every device.</p>
+    <button class="btn pri small" data-new="${table}">➕ Add new</button>
+    <div id="form-${table}"></div>
+    ${rows.map(r => `<div class="card"><div class="main">${summary(r)}</div><div class="row">
+      <button class="btn small ghost" data-edit="${r.id}">Change</button><button class="btn small danger" data-del="${r.id}">Delete</button></div></div>`).join('')}
+  </details>`;
+}
+function wireEditor(table, rows, fields) {
+  const box = document.getElementById(`form-${table}`); if (!box) return;
+  const tableFields = fields;
+  const open = row => {
+    box.innerHTML = `<div class="panel"><h2 style="margin-top:0">${row ? 'Change' : 'Add new'}</h2>${tableFields.map(f => fieldHtml('e' + table, f, row)).join('')}
+      <div class="row"><button class="btn go" id="esave">Save</button><button class="btn ghost" id="ecancel">Cancel</button></div></div>`;
+    document.getElementById('ecancel').onclick = () => box.innerHTML = '';
+    document.getElementById('esave').onclick = async () => {
+      let data; try { data = readFields('e' + table, tableFields); } catch (e) { return alert(e.message); }
+      await q(row ? sb.from(table).update(data).eq('id', row.id) : sb.from(table).insert(data));
+      toast('Saved'); await render(); document.getElementById(`fam-${table}`)?.setAttribute('open', '');
+    };
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  $app.querySelector(`[data-new="${table}"]`).onclick = () => open(null);
+  on(`#fam-${table} [data-edit]`, 'click', e => open(rows.find(r => r.id === Number(e.currentTarget.dataset.edit))));
+  on(`#fam-${table} [data-del]`, 'click', async e => {
+    const r = rows.find(x => x.id === Number(e.currentTarget.dataset.del));
+    if (!confirm(`Delete "${r.name || r.title}"? This can't be undone.`)) return;
+    await q(sb.from(table).delete().eq('id', r.id)); await render(); document.getElementById(`fam-${table}`)?.setAttribute('open', '');
+  });
+}
+
+document.getElementById('signout').onclick = e => { e.preventDefault(); if (confirm('Sign out of this device?')) sb.auth.signOut().then(() => location.reload()); };
+start();
+</script>
+</body>
+</html>
