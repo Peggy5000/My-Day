@@ -26,8 +26,9 @@
   header.top .wrap { padding: 0; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .hello { font-size: 1.5rem; font-weight: 700; }
   .clock { font-size: 1.1rem; }
-  nav.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin: 1rem 0; }
-  @media (min-width: 900px) { nav.tabs { grid-template-columns: repeat(6, 1fr); } }
+  nav.tabs { display: grid; gap: 0.5rem; margin: 1rem 0; }
+  nav.tabs { grid-template-columns: repeat(4, 1fr); }
+  @media (min-width: 900px) { nav.tabs { grid-template-columns: repeat(7, 1fr); } }
   nav.tabs button { padding: 0.7rem 0.3rem; border: 3px solid var(--blue); background: #fff;
     color: var(--blue); border-radius: var(--radius); font-weight: 700; font-size: 0.95rem; }
   nav.tabs button .ic { display: block; font-size: 1.6rem; line-height: 1.1; }
@@ -101,7 +102,7 @@ const $app = document.getElementById('app');
 const $tabs = document.getElementById('tabs');
 const TABS = [
   ['today', '🏠', 'Today'], ['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'],
-  ['bills', '💵', 'Bills'], ['appts', '📅', 'Appointments'], ['todos', '✅', 'To-Do'],
+  ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Appointments'], ['todos', '✅', 'To-Do'],
 ];
 let tab = location.hash.slice(1) || 'today';
 let settings = { timezone: 'America/New_York', mom_name: 'Mom', bill_warn_days: 5 };
@@ -188,7 +189,7 @@ function drawTabs() {
   $tabs.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; location.hash = tab; drawTabs(); render(); scrollTo(0, 0); });
 }
 window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k && k !== tab) { tab = k; drawTabs(); render(); } });
-async function render() { const f = { today: rToday, meds: rMeds, bp: rBp, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
+async function render() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
 function on(sel, ev, fn) { $app.querySelectorAll(sel).forEach(el => el.addEventListener(ev, fn)); }
 
 // ---------- data ----------
@@ -291,11 +292,13 @@ async function rToday() {
     q(sb.from('todos').select('*').is('done_at', null).or(`due_date.is.null,due_date.lte.${t}`).order('due_date', { nullsFirst: false })),
     q(sb.from('bp_readings').select('*').order('taken_at', { ascending: false }).limit(1)),
   ]);
+  const meals = await q(sb.from('meals').select('*').eq('meal_date', t).order('eaten_at'));
   const billsDue = bills.filter(b => billState(b) !== 'ok');
   const bpToday = bp[0] && tsDate(bp[0].taken_at) === t;
   $app.innerHTML = `<h1>${fmtDate(t)}</h1>
     <h2>💊 Medicine today</h2>${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
     <h2>📅 Appointments today and tomorrow</h2>${appts.length ? appts.map(apptCard).join('') : '<p class="empty">Nothing today or tomorrow.</p>'}
+    <h2>🍽️ What I ate today</h2>${mealsToday(meals)}
     <h2>💵 Bills that need you</h2>${billsDue.length ? billsDue.map(billCard).join('') : '<p class="empty">All bills are fine right now.</p>'}
     <h2>✅ Things to do</h2>${todos.length ? todos.map(todoCard).join('') : '<p class="empty">Nothing on the list. Enjoy your day!</p>'}
     <h2>❤️ Blood pressure</h2>
@@ -303,7 +306,7 @@ async function rToday() {
       ? `<div class="t">Checked today: ${bp[0].systolic}/${bp[0].diastolic}</div><div class="s">at ${tsTime(bp[0].taken_at)}</div>`
       : `<div class="t">Not checked yet today</div>`}</div>
       <button class="btn pri" id="gobp">Write it down</button></div>`;
-  wireDoses(); wireBills(); wireTodos();
+  wireDoses(); wireBills(); wireTodos(); wireMeals();
   document.getElementById('gobp').onclick = () => { tab = 'bp'; location.hash = 'bp'; drawTabs(); render(); };
 }
 
@@ -415,6 +418,53 @@ async function rTodos() {
     <h2>Recently done</h2>${done.map(todoCard).join('') || '<p class="empty">None yet.</p>'}
     ${familyEditor('todos', [...open, ...done], TODO_FIELDS, t => `<b>${esc(t.title)}</b>${t.due_date ? ' · ' + fmtShortDate(t.due_date) : ''}`)}`;
   wireTodos(); wireSimpleAdd('todos', TODO_FIELDS); wireEditor('todos', [...open, ...done], TODO_FIELDS);
+}
+
+// ---------- meals ----------
+const MEALS = [['breakfast', '🍳', 'Breakfast'], ['lunch', '🥪', 'Lunch'], ['dinner', '🍲', 'Dinner'], ['snack', '🍎', 'Snack']];
+function mealsToday(meals) {
+  return MEALS.map(([k, ic, l]) => {
+    const had = meals.filter(m => m.meal_type === k);
+    return `<div class="card ${had.length ? 'done' : ''}"><div class="main">
+      <div class="t">${ic} ${l}</div>
+      ${had.length ? had.map(m => `<div class="s">✔ ${esc(m.what)} <span class="muted">(${tsTime(m.eaten_at)})</span>
+        <button class="btn small ghost" data-delmeal="${m.id}">Remove</button></div>`).join('') : `<div class="s">${k === 'snack' ? 'Any snacks?' : 'Not written down yet'}</div>`}
+      <div id="mealform-${k}"></div></div>
+      <button class="btn ${had.length && k !== 'snack' ? 'ghost' : 'go'}" data-addmeal="${k}">${had.length ? 'Add more' : 'I ate'}</button></div>`;
+  }).join('');
+}
+function wireMeals() {
+  on('[data-addmeal]', 'click', e => {
+    const k = e.currentTarget.dataset.addmeal, box = document.getElementById('mealform-' + k);
+    box.innerHTML = `<label class="f">What did you have?<input id="mealtxt-${k}" type="text" placeholder="For example: oatmeal and coffee"></label>
+      <button class="btn go" id="mealsave-${k}">Save</button>`;
+    const inp = document.getElementById('mealtxt-' + k); inp.focus();
+    const save = async () => {
+      const what = inp.value.trim(); if (!what) return alert('Please write what you had.');
+      await q(sb.from('meals').insert({ meal_date: today(), meal_type: k, what, recorded_by: me.email }));
+      toast('Saved. Thank you!'); render();
+    };
+    document.getElementById('mealsave-' + k).onclick = save;
+    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') save(); });
+  });
+  on('[data-delmeal]', 'click', async e => {
+    if (!confirm('Remove this?')) return;
+    await q(sb.from('meals').delete().eq('id', Number(e.currentTarget.dataset.delmeal))); render();
+  });
+}
+async function rMeals() {
+  const t = today();
+  const all = await q(sb.from('meals').select('*').gte('meal_date', addDays(t, -7)).order('eaten_at'));
+  const days = [...Array(7)].map((_, i) => addDays(t, -(i + 1)));
+  const rows = days.map(d => `<tr><td><b>${relDay(d)}</b></td>${MEALS.map(([k]) => {
+      const had = all.filter(m => m.meal_date === d && m.meal_type === k);
+      return `<td>${had.length ? had.map(m => esc(m.what)).join('<br>') : (k === 'snack' ? '—' : '<span style="color:var(--amber)">nothing written</span>')}</td>`;
+    }).join('')}</tr>`).join('');
+  $app.innerHTML = `<h1>🍽️ Meals</h1>
+    <h2>Today</h2>${mealsToday(all.filter(m => m.meal_date === t))}
+    <h2>Last 7 days</h2><table><tr><th>Day</th>${MEALS.map(([, , l]) => `<th>${l}</th>`).join('')}</tr>${rows}</table>
+    <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print this</button></p>`;
+  wireMeals();
 }
 
 // ---------- editing (lists) ----------
