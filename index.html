@@ -41,9 +41,15 @@
   .clock { font-size: 1.1rem; text-align: right; }
   .wx { font-size: 1.1rem; font-weight: 700; margin-top: 0.15rem; }
   .wx .lh { font-weight: 400; opacity: 0.9; }
-  nav.tabs { display: grid; gap: 0.5rem; margin: 1rem 0; }
-  nav.tabs { grid-template-columns: repeat(4, 1fr); }
-  @media (min-width: 900px) { nav.tabs { grid-template-columns: repeat(9, 1fr); } }
+  nav.tabs { margin: 1rem 0; }
+  nav.tabs .big, nav.tabs .small { display: grid; gap: 0.5rem; }
+  nav.tabs .big { grid-template-columns: 1fr 1fr; margin-bottom: 0.6rem; }
+  nav.tabs .big button { font-size: 1.4rem; padding: 1rem 0.5rem; }
+  nav.tabs .big button .ic { font-size: 2.4rem; }
+  nav.tabs .small { grid-template-columns: repeat(4, 1fr); }
+  @media (min-width: 900px) { nav.tabs .small { grid-template-columns: repeat(7, 1fr); } }
+  nav.tabs .small button { font-size: 0.75rem; padding: 0.4rem 0.2rem; border-width: 2px; }
+  nav.tabs .small button .ic { font-size: 1.2rem; }
   nav.tabs button { padding: 0.7rem 0.3rem; border: 3px solid var(--blue); background: #fff;
     color: var(--blue); border-radius: var(--radius); font-weight: 700; font-size: 0.95rem; }
   nav.tabs button .ic { display: block; font-size: 1.6rem; line-height: 1.1; }
@@ -242,7 +248,10 @@ function showLogin(mode = 'in') {
 
 // ---------- nav ----------
 function drawTabs() {
-  $tabs.innerHTML = TABS.map(([k, ic, l]) => `<button data-k="${k}" class="${k === tab ? 'on' : ''}"><span class="ic">${ic}</span>${l}</button>`).join('');
+  const btn = ([k, ic, l]) => `<button data-k="${k}" class="${k === tab ? 'on' : ''}"><span class="ic">${ic}</span>${l}</button>`;
+  const BIG = ['today', 'online'];
+  $tabs.innerHTML = `<div class="big">${TABS.filter(t => BIG.includes(t[0])).map(btn).join('')}</div>
+    <div class="small">${TABS.filter(t => !BIG.includes(t[0])).map(btn).join('')}</div>`;
   $tabs.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; location.hash = tab; drawTabs(); render(); scrollTo(0, 0); });
 }
 window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k && k !== tab) { tab = k; drawTabs(); render(); } });
