@@ -423,14 +423,17 @@ function apptCard(a) {
     ${a.repeat && a.repeat !== 'none' ? `<div class="s">${repeatLabel(a)}</div>` : ''}
     ${a.notes ? `<div class="s">${esc(a.notes)}</div>` : ''}</div></div>`;
 }
+const TODO_REPEAT = { daily: 'Every day', weekly: 'Every week', biweekly: 'Every other week', monthly: 'Every month', yearly: 'Every year' };
 function todoCard(t) {
+  const rep = t.repeat && t.repeat !== 'none' ? `🔁 ${TODO_REPEAT[t.repeat]}` : '';
+  const when = t.done_at ? `Done ${tsDate(t.done_at) === today() ? 'today' : fmtShortDate(tsDate(t.done_at))}` : t.due_date ? 'Due ' + relDay(t.due_date) : '';
   return `<div class="card ${t.done_at ? 'done' : ''}"><div class="main"><div class="t">${esc(t.title)}</div>
-    ${t.due_date ? `<div class="s">${t.done_at ? 'Done' : 'Due ' + relDay(t.due_date)}</div>` : ''}</div>
+    ${when || rep ? `<div class="s">${[when, rep].filter(Boolean).join(' · ')}</div>` : ''}</div>
     ${t.done_at ? `<button class="btn small ghost" data-reopen="${t.id}">Not done</button>` : `<button class="btn go" data-done="${t.id}">Done</button>`}</div>`;
 }
 function wireTodos() {
-  on('[data-done]', 'click', async e => { await q(sb.from('todos').update({ done_at: new Date().toISOString() }).eq('id', Number(e.currentTarget.dataset.done))); toast('Nice job!'); render(); });
-  on('[data-reopen]', 'click', async e => { await q(sb.from('todos').update({ done_at: null }).eq('id', Number(e.currentTarget.dataset.reopen))); render(); });
+  on('[data-done]', 'click', async e => { await q(sb.rpc('complete_todo', { p_id: Number(e.currentTarget.dataset.done) })); toast('Nice job!'); render(); });
+  on('[data-reopen]', 'click', async e => { await q(sb.rpc('reopen_todo', { p_id: Number(e.currentTarget.dataset.reopen) })); render(); });
 }
 
 // ---------- refills ----------
@@ -487,11 +490,12 @@ function wireRefills() {
 // ---------- pages ----------
 async function rToday() {
   const t = today();
-  const [doses, appts, bills, todos, bp] = await Promise.all([
+  const [doses, appts, bills, todos, todosDone, bp] = await Promise.all([
     dosesToday(),
     calendar(localToUtc(t, '00:00'), localToUtc(addDays(t, 2), '00:00')),
     q(sb.from('bills').select('*').eq('active', true).order('next_due')),
     q(sb.from('todos').select('*').is('done_at', null).or(`due_date.is.null,due_date.lte.${t}`).order('due_date', { nullsFirst: false })),
+    q(sb.from('todos').select('*').gte('done_at', localToUtc(t, '00:00')).order('done_at')),
     q(sb.from('bp_readings').select('*').order('taken_at', { ascending: false }).limit(1)),
   ]);
   const meals = await q(sb.from('meals').select('*').eq('meal_date', t).order('eaten_at'));
@@ -515,7 +519,7 @@ async function rToday() {
     <h2>📅 Today and tomorrow</h2>${appts.length ? appts.map(apptCard).join('') : '<p class="empty">Nothing on the calendar today or tomorrow.</p>'}
     ${bdays.length ? `<h2>🎂 Birthdays this week</h2>${bdays.map(bdayCard).join('')}` : ''}
     ${memorials.map(memorialCard).join('')}
-    <h2>✅ Things to do</h2>${todos.length ? todos.map(todoCard).join('') : '<p class="empty">Nothing on the list. Enjoy your day!</p>'}
+    <h2>✅ Things to do</h2>${todos.length ? todos.map(todoCard).join('') : '<p class="empty">Nothing on the list. Enjoy your day!</p>'}${todosDone.map(todoCard).join('')}
     <h2>💵 Bills that need you</h2>${billsDue.length ? billsDue.map(billCard).join('') : '<p class="empty">All bills are fine right now.</p>'}
     ${markedToday.map(paidCard).join('')}
     <details class="fold" id="fold-meals"><summary><span>🍽️ What I ate today</span><span class="sum">${mealSummary}</span></summary>${mealsToday(meals)}</details>
@@ -653,8 +657,8 @@ async function rTodos() {
     ${open.map(todoCard).join('') || '<p class="empty">Nothing on the list.</p>'}
     ${simpleAdd('todos', 'Add something to do', TODO_FIELDS)}
     <h2>Recently done</h2>${done.map(todoCard).join('') || '<p class="empty">None yet.</p>'}
-    ${familyEditor('todos', [...open, ...done], TODO_FIELDS, t => `<b>${esc(t.title)}</b>${t.due_date ? ' · ' + fmtShortDate(t.due_date) : ''}`)}`;
-  wireTodos(); wireSimpleAdd('todos', TODO_FIELDS); wireEditor('todos', [...open, ...done], TODO_FIELDS);
+    ${familyEditor('todos', [...open, ...done.filter(d => !d.repeat_of)], TODO_FIELDS, t => `<b>${esc(t.title)}</b>${t.due_date ? ' · ' + fmtShortDate(t.due_date) : ''}`)}`;
+  wireTodos(); wireSimpleAdd('todos', TODO_FIELDS); wireEditor('todos', [...open, ...done.filter(d => !d.repeat_of)], TODO_FIELDS);
 }
 
 // ---------- meals ----------
@@ -787,7 +791,8 @@ const BDAY_FIELDS = [
   { k: 'death_date', l: 'Date they passed away (only if they have passed)', type: 'date' },
   { k: 'note', l: 'Note (e.g. send a card)' },
 ];
-const TODO_FIELDS = [{ k: 'title', l: 'What needs doing?', req: 1 }, { k: 'due_date', l: 'By when (optional)', type: 'date' }];
+const TODO_FIELDS = [{ k: 'title', l: 'What needs doing?', req: 1 }, { k: 'due_date', l: 'By when (optional; for repeating, the first day)', type: 'date' },
+  { k: 'repeat', l: 'Does it repeat?', type: 'select', def: 'none', opts: [['none','No, just once'],['daily','Every day'],['weekly','Every week'],['biweekly','Every other week'],['monthly','Every month'],['yearly','Every year']] }];
 
 function parseTimes(s) {
   return s.split(/[,;]+/).map(x => x.trim()).filter(Boolean).map(x => {
@@ -820,6 +825,7 @@ function readFields(table, fields) {
     if (f.type !== 'bool' && v === '') v = null;
     out[f.k] = v;
   }
+  if (table.endsWith('todos') && out.repeat && out.repeat !== 'none' && !out.due_date) out.due_date = today();
   if (table.endsWith('appointments')) { out.all_day = !out.time; out.starts_at = localToUtc(out.date, out.time || '09:00'); delete out.date; delete out.time; }
   return out;
 }
