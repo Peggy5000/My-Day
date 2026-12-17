@@ -97,6 +97,7 @@
   a.tile .ic { font-size: 2.4rem; line-height: 1; }
   a.tile .nm { font-size: 1.2rem; font-weight: 800; color: var(--blue); }
   a.tile .nt { font-size: 0.85rem; color: var(--muted); }
+  .grip { color: var(--muted); font-size: 1.3rem; cursor: grab; }
   .family { margin-top: 2rem; border-top: 3px dashed var(--line); padding-top: 0.5rem; }
   .family summary { cursor: pointer; font-weight: 700; color: var(--blue); font-size: 1rem; }
   .toast { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); background: var(--green);
@@ -783,6 +784,37 @@ const CONTACT_FIELDS = [
 ];
 
 // ---------- online ----------
+function wireLinkOrder(links) {
+  const fam = document.getElementById('fam-links'); if (!fam) return;
+  const cards = [...fam.querySelectorAll(':scope > .card')];
+  cards.forEach((c, i) => {
+    c.dataset.lid = links[i].id; c.draggable = true; c.style.cursor = 'grab';
+    const row = c.querySelector('.row');
+    row.insertAdjacentHTML('afterbegin', `<button class="btn small ghost" data-mv="-1" title="Move up">▲</button><button class="btn small ghost" data-mv="1" title="Move down">▼</button>`);
+  });
+  let dragging = null;
+  const save = async () => {
+    const ids = [...fam.querySelectorAll(':scope > .card')].map(c => Number(c.dataset.lid));
+    await Promise.all(ids.map((id, i) => sb.from('links').update({ sort: i + 1 }).eq('id', id)));
+    toast('Order saved'); await render(); document.getElementById('fam-links')?.setAttribute('open', '');
+  };
+  fam.addEventListener('dragstart', e => { dragging = e.target.closest('.card'); if (dragging) dragging.style.opacity = '0.4'; });
+  fam.addEventListener('dragend', () => { if (dragging) dragging.style.opacity = ''; });
+  fam.addEventListener('dragover', e => {
+    if (!dragging) return; e.preventDefault();
+    const over = e.target.closest('#fam-links > .card'); if (!over || over === dragging) return;
+    const r = over.getBoundingClientRect();
+    over.parentNode.insertBefore(dragging, e.clientY > r.top + r.height / 2 ? over.nextSibling : over);
+  });
+  fam.addEventListener('drop', e => { if (!dragging) return; e.preventDefault(); dragging.style.opacity = ''; dragging = null; save(); });
+  fam.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
+    const c = b.closest('.card'), dir = Number(b.dataset.mv);
+    const sib = dir < 0 ? c.previousElementSibling : c.nextElementSibling;
+    if (!sib || !sib.classList.contains('card')) return;
+    dir < 0 ? c.parentNode.insertBefore(c, sib) : c.parentNode.insertBefore(sib, c);
+    save();
+  });
+}
 function bookmarklet() {
   const app = location.origin + location.pathname;
   return "javascript:void(window.open('" + app + "?addurl='+encodeURIComponent(location.href)+'&addname='+encodeURIComponent(document.title),'_blank'))";
@@ -793,13 +825,13 @@ async function rOnline() {
   $app.innerHTML = `${pageHead('🌐 Online', [['links', 'Add new']])}
     <div class="tiles">${links.map(l => `<a class="tile" href="${esc(fixUrl(l.url))}" target="_blank" rel="noopener">
       <span class="ic">${esc(l.icon || '🌐')}</span><span><span class="nm">${esc(l.name)}</span>${l.note ? `<br><span class="nt">${esc(l.note)}</span>` : ''}</span></a>`).join('') || '<p class="empty">No websites yet.</p>'}</div>
-    ${familyEditor('links', links, LINK_FIELDS, l => `${esc(l.icon || '🌐')} <b>${esc(l.name)}</b> · ${esc(l.url)}`)}
+    ${familyEditor('links', links, LINK_FIELDS, l => `<span class="grip" title="Drag to move">⠿</span> ${esc(l.icon || '🌐')} <b>${esc(l.name)}</b> · ${esc(l.url)}`, 'Change this list (drag ⠿ to change the order)')}
     <details class="family noprint" id="bm-setup"><summary>⭐ Set up the "Add to My Day" button</summary>
       <p>This puts a button on the browser's favorites bar. When she's on a website she likes, she taps it, and My Day opens with that site filled in. She just taps <b>Save</b>.</p>
       <ol><li>In Edge, press <b>Ctrl + Shift + B</b> so the favorites bar shows under the address bar.</li>
         <li>Drag this button up onto the favorites bar: <a class="btn pri" style="text-decoration:none" href="${bookmarklet().replace(/&/g, '&amp;')}" onclick="alert('Drag this button up to the favorites bar instead of clicking it.'); return false;">➕ Add to My Day</a></li>
         <li>Done. Try it: go to any website and tap "➕ Add to My Day" on the favorites bar.</li></ol></details>`;
-  wireAddNew({ links: LINK_FIELDS }); wireEditor('links', links, LINK_FIELDS);
+  wireAddNew({ links: LINK_FIELDS }); wireEditor('links', links, LINK_FIELDS); wireLinkOrder(links);
   if (pendingLink) {
     const pl = pendingLink; pendingLink = null;
     $app.querySelector('[data-addnew="links"]').click();
@@ -814,7 +846,6 @@ const LINK_FIELDS = [
   { k: 'url', l: 'Web address (e.g. www.google.com)', req: 1 },
   { k: 'icon', l: 'Picture (optional, one emoji like 📰 ✍️ 📧 📺 🛒)' },
   { k: 'note', l: 'Short note under the name (optional)' },
-  { k: 'sort', l: 'Order (lower numbers show first)', type: 'number', int: 1, def: 100, req: 1 },
 ];
 
 // ---------- editing (lists) ----------
