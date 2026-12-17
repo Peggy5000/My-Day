@@ -141,7 +141,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: tr
 const $app = document.getElementById('app');
 const $tabs = document.getElementById('tabs');
 const TABS = [['today', '🏠', 'Today'], ['online', '🌐', 'Online'], ['setup', '📋', 'My Records'], ['contacts', '📞', 'Contacts']];
-const SETUP_PAGES = [['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'], ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Calendar'], ['todos', '✅', 'To-Do']];
+const SETUP_PAGES = [['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'], ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Calendar'], ['todos', '✅', 'To-Do'], ['emergency', '🚑', 'Emergency Info']];
 const isSetupPage = k => SETUP_PAGES.some(p => p[0] === k);
 const incoming = new URLSearchParams(location.search);
 let pendingLink = incoming.get('addurl') ? { url: incoming.get('addurl'), name: (incoming.get('addname') || '').split(/ [|\-–—:] /)[0].trim().slice(0, 60) } : null;
@@ -252,7 +252,7 @@ function drawTabs() {
 window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k && k !== tab) { tab = k; drawTabs(); render(); } });
 function busy() {
   if (document.querySelector('input:focus, textarea:focus, select:focus')) return true;
-  if ([...$app.querySelectorAll('#addbox, [id^="form-"], [id^="mealform-"], [id^="skip-"], [id^="billform-"]')].some(el => el.children.length)) return true;
+  if ([...$app.querySelectorAll('#addbox, #emform, [id^="form-"], [id^="mealform-"], [id^="skip-"], [id^="billform-"]')].some(el => el.children.length)) return true;
   if ($app.querySelector('details.panel[open], details.family[open]')) return true;
   return [...$app.querySelectorAll('input, textarea')].some(el => el.type !== 'checkbox' && el.type !== 'search' && el.value && !el.defaultValue);
 }
@@ -270,7 +270,7 @@ async function render() {
   }
   openIds.forEach(id => document.getElementById(id)?.setAttribute('open', ''));
 }
-async function renderPage() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, contacts: rContacts, online: rOnline, setup: rSetup, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
+async function renderPage() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, contacts: rContacts, online: rOnline, setup: rSetup, emergency: rEmergency, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
 function stripActions(sel) { $app.querySelectorAll(sel).forEach(el => el.remove()); }
 function on(sel, ev, fn) { $app.querySelectorAll(sel).forEach(el => el.addEventListener(ev, fn)); }
 
@@ -885,6 +885,66 @@ const LINK_FIELDS = [
   { k: 'section', l: 'Section', type: 'choice', def: 'General', req: 1, choices: () => linkSections.length ? linkSections : ['General'] },
   { k: 'note', l: 'Short note under the name (optional)' },
 ];
+
+// ---------- emergency info ----------
+const EMERG_FIELDS = [
+  { k: 'full_name', l: 'Full name' }, { k: 'date_of_birth', l: 'Date of birth', type: 'date' },
+  { k: 'address', l: 'Home address' }, { k: 'phone', l: 'Phone' },
+  { k: 'allergies', l: 'Allergies (medicines, foods, latex…)', area: 1 },
+  { k: 'conditions', l: 'Medical conditions', area: 1 },
+  { k: 'past_surgeries', l: 'Past surgeries / hospital stays', area: 1 },
+  { k: 'devices', l: 'Implants or devices (pacemaker, hearing aids, glasses, dentures…)', area: 1 },
+  { k: 'special_needs', l: 'Mobility, hearing, vision or memory notes', area: 1 },
+  { k: 'blood_type', l: 'Blood type (if known)' },
+  { k: 'advance_directive', l: 'Advance directive / DNR / living will (and where it is kept)', area: 1 },
+  { k: 'medicare_number', l: 'Medicare number' }, { k: 'insurance', l: 'Other insurance (supplement, Part D) and member numbers', area: 1 },
+  { k: 'primary_doctor', l: 'Primary doctor (name and phone)' }, { k: 'preferred_hospital', l: 'Preferred hospital' },
+  { k: 'emergency_contacts', l: 'Emergency contacts (name, relationship, phone)', area: 1 },
+  { k: 'other_notes', l: 'Anything else first responders should know', area: 1 },
+];
+async function rEmergency() {
+  const [info, meds] = await Promise.all([
+    q(sb.from('emergency_info').select('*').eq('id', 1).maybeSingle()),
+    q(sb.from('medications').select('*').eq('active', true).order('name')),
+  ]);
+  const e = info || {}, t = today();
+  const cur = meds.filter(m => inRange(m, t));
+  const age = e.date_of_birth ? (() => { const b = e.date_of_birth; let a = Number(t.slice(0, 4)) - Number(b.slice(0, 4)); if (t.slice(5) < b.slice(5)) a--; return a; })() : null;
+  const row = (l, v) => v ? `<tr><th style="width:32%;vertical-align:top">${l}</th><td style="white-space:pre-line">${esc(v)}</td></tr>` : '';
+  $app.innerHTML = `<div class="pagehead"><h1>🚑 Emergency Info</h1><div class="row noprint">
+      <button class="btn ghost" onclick="print()">🖨 Print</button><button class="btn pri" id="emedit">✏️ Edit</button></div></div>
+    <div id="emform"></div>
+    <div class="panel" id="emsheet">
+      <h2 style="margin-top:0">${esc(e.full_name || 'Name not entered')}</h2>
+      <table>
+        ${row('Date of birth', e.date_of_birth ? `${fmtShortDate(e.date_of_birth)}, ${e.date_of_birth.slice(0, 4)} (age ${age})` : '')}
+        ${row('Address', e.address)}${row('Phone', e.phone)}
+        ${row('⚠ Allergies', e.allergies || 'None entered')}
+        ${row('Conditions', e.conditions)}
+        <tr><th style="vertical-align:top">Current medicines</th><td>${cur.length ? cur.map(m => `<div><b>${esc(m.name)}</b> ${esc(m.dose || '')} · ${(m.times || []).map(x => fmtTime(x.slice(0, 5))).join(', ')}</div>`).join('') : 'None entered'}</td></tr>
+        ${row('Past surgeries / hospital stays', e.past_surgeries)}${row('Implants or devices', e.devices)}
+        ${row('Mobility, hearing, vision, memory', e.special_needs)}${row('Blood type', e.blood_type)}
+        ${row('Advance directive / DNR', e.advance_directive)}
+        ${row('Medicare number', e.medicare_number)}${row('Other insurance', e.insurance)}
+        ${row('Primary doctor', e.primary_doctor)}${row('Preferred hospital', e.preferred_hospital)}
+        ${row('Emergency contacts', e.emergency_contacts)}${row('Other notes', e.other_notes)}
+      </table>
+      <p class="muted" style="font-size:0.75rem">Updated ${fmtShortDate((e.updated_at || new Date().toISOString()).slice(0, 10))}. Medicines are filled in from the Medicine page.</p>
+    </div>`;
+  document.getElementById('emedit').onclick = () => {
+    const box = document.getElementById('emform');
+    box.innerHTML = `<div class="panel"><h2 style="margin-top:0">Edit emergency info</h2>
+      ${EMERG_FIELDS.map(f => f.area ? `<label class="f">${f.l}<textarea id="f-em-${f.k}" rows="3">${esc(e[f.k] || '')}</textarea></label>` : fieldHtml('em', f, e)).join('')}
+      <div class="row"><button class="btn go" id="emsave">Save</button><button class="btn ghost" id="emcancel">Cancel</button></div></div>`;
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' }); box.querySelector('input')?.focus({ preventScroll: true });
+    document.getElementById('emcancel').onclick = () => box.innerHTML = '';
+    document.getElementById('emsave').onclick = async () => {
+      const data = { id: 1, updated_at: new Date().toISOString() };
+      for (const f of EMERG_FIELDS) { const v = document.getElementById(`f-em-${f.k}`).value.trim(); data[f.k] = v || null; }
+      await q(sb.from('emergency_info').upsert(data)); toast('Saved'); render();
+    };
+  };
+}
 
 // ---------- editing (lists) ----------
 const MED_FIELDS = [
