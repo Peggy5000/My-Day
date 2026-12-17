@@ -582,7 +582,7 @@ async function rMeds() {
     supplyList(),
   ]);
   // expected doses for past days, to show what was missed
-  const days = [...Array(7)].map((_, i) => addDays(today(), -(i + 1)));
+  const days = [...Array(7)].map((_, i) => addDays(today(), -(i + 1))).filter(d => !settings.tracking_start || d >= settings.tracking_start);
   const rows = days.map(d => {
     const items = [];
     for (const m of meds.filter(m => m.active && inRange(m, d))) for (const tm of m.times || []) {
@@ -596,7 +596,7 @@ async function rMeds() {
   $app.innerHTML = `${pageHead('💊 Medicine', [['medications', 'Add new']])}
     <h2>Today</h2>${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
     <h2>Pills left and refills</h2>${supply.length ? supply.map(refillCard).join('') : '<p class="empty">No pill counts yet. Add them under "Change this list".</p>'}
-    <h2>Last 7 days</h2><table><tr><th>Day</th><th>Doses</th></tr>${rows}</table>
+    <h2>Last 7 days</h2>${rows ? `<table><tr><th>Day</th><th>Doses</th></tr>${rows}</table>` : '<p class="empty">History starts building up tomorrow.</p>'}
     <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print this</button></p>
     ${familyEditor('medications', meds, MED_FIELDS, m => `<b>${esc(m.name)}</b> ${esc(m.dose || '')} · ${(m.times || []).map(x => fmtTime(x.slice(0,5))).join(', ')}${m.end_date ? ' · ' + courseNote(m) : ' · ongoing'}${m.active ? '' : ' (stopped)'}`)}`;
   stripActions('[data-take],[data-skip],[data-undo],[data-calleddoc],[data-ordered],[data-picked],[data-unorder],[data-uncalled],[data-unrefill]');
@@ -720,7 +720,7 @@ function wireMeals() {
 async function rMeals() {
   const t = today();
   const all = await q(sb.from('meals').select('*').gte('meal_date', addDays(t, -7)).order('eaten_at'));
-  const days = [...Array(7)].map((_, i) => addDays(t, -(i + 1)));
+  const days = [...Array(7)].map((_, i) => addDays(t, -(i + 1))).filter(d => !settings.tracking_start || d >= settings.tracking_start);
   const rows = days.map(d => `<tr><td><b>${relDay(d)}</b></td>${MEALS.map(([k]) => {
       const had = all.filter(m => m.meal_date === d && m.meal_type === k);
       return `<td>${had.length ? had.map(m => esc(m.what)).join('<br>') : (k === 'snack' ? '—' : '<span style="color:var(--amber)">nothing written</span>')}</td>`;
