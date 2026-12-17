@@ -705,7 +705,7 @@ async function rMeals() {
 }
 
 // ---------- contacts ----------
-const CCATS = [['emergency','🚨 Emergency'],['family','👪 Family'],['friend','🙂 Friends'],['doctor','🩺 Doctors'],['pharmacy','💊 Pharmacy'],['service','🔧 Services and repairs'],['other','📌 Other']];
+const CCATS = [['family','👪 Family'],['friend','🙂 Friends'],['church','⛪ Church'],['doctor','🩺 Doctors'],['pharmacy','💊 Pharmacy'],['other','📌 Other']];
 const telLink = p => p ? `<a href="tel:${esc(p.replace(/[^0-9+]/g, ''))}" style="color:var(--blue);font-weight:800;font-size:1.3rem;text-decoration:none">📞 ${esc(p)}</a>` : '';
 function contactCard(c) {
   return `<div class="card"><div class="main">
@@ -829,6 +829,8 @@ function simpleAdd(table, label, fields) {
 }
 function wireSimpleAdd(table, fields) {
   const b = document.getElementById(`save-${table}`); if (!b) return;
+  const det = document.getElementById(`add-${table}`);
+  det?.addEventListener('toggle', () => { if (det.open) { det.scrollIntoView({ behavior: 'smooth', block: 'start' }); det.querySelector('input:not([type=checkbox]), select')?.focus({ preventScroll: true }); } });
   b.onclick = async () => {
     let row; try { row = readFields(table, fields); } catch (e) { return alert(e.message); }
     await q(sb.from(table).insert(row)); toast('Added'); render();
@@ -855,7 +857,8 @@ function wireEditor(table, rows, fields) {
       await q(row ? sb.from(table).update(data).eq('id', row.id) : sb.from(table).insert(data));
       toast('Saved'); await render(); document.getElementById(`fam-${table}`)?.setAttribute('open', '');
     };
-    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    box.querySelector('input:not([type=checkbox]), select')?.focus({ preventScroll: true });
   };
   $app.querySelector(`[data-new="${table}"]`).onclick = () => open(null);
   on(`#fam-${table} [data-edit]`, 'click', e => open(rows.find(r => r.id === Number(e.currentTarget.dataset.edit))));
