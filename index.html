@@ -827,9 +827,8 @@ async function rOnline() {
       <span class="ic">${esc(l.icon || '🌐')}</span><span><span class="nm">${esc(l.name)}</span>${l.note ? `<br><span class="nt">${esc(l.note)}</span>` : ''}</span></a>`).join('') || '<p class="empty">No websites yet.</p>'}</div>
     ${familyEditor('links', links, LINK_FIELDS, l => `<span class="grip" title="Drag to move">⠿</span> ${esc(l.icon || '🌐')} <b>${esc(l.name)}</b> · ${esc(l.url)}`, 'Change this list (drag ⠿ to change the order)')}
     <details class="family noprint" id="bm-setup"><summary>⭐ Set up the "Add to My Day" button</summary>
-      <p>This puts a button on the browser's favorites bar. When she's on a website she likes, she taps it, and My Day opens with that site filled in. She just taps <b>Save</b>.</p>
       <ol><li>In Edge, press <b>Ctrl + Shift + B</b> so the favorites bar shows under the address bar.</li>
-        <li>Drag this button up onto the favorites bar: <a class="btn pri" style="text-decoration:none" href="${bookmarklet().replace(/&/g, '&amp;')}" onclick="alert('Drag this button up to the favorites bar instead of clicking it.'); return false;">➕ Add to My Day</a></li>
+        <li style="margin:0.4rem 0">Drag this button up onto the favorites bar:<br><a class="btn pri small" style="text-decoration:none;display:inline-block;margin:0.5rem 0;line-height:1.4" href="${bookmarklet().replace(/&/g, '&amp;')}" onclick="alert('Drag this button up to the favorites bar instead of clicking it.'); return false;">➕ Add to My Day</a></li>
         <li>Done. Try it: go to any website and tap "➕ Add to My Day" on the favorites bar.</li></ol></details>`;
   wireAddNew({ links: LINK_FIELDS }); wireEditor('links', links, LINK_FIELDS); wireLinkOrder(links);
   if (pendingLink) {
