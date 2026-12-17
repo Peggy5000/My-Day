@@ -88,6 +88,8 @@
   details.fold[open] { padding-bottom: 0.8rem; }
   details.fold .sum { font-size: 0.9rem; font-weight: 600; color: var(--muted); flex: 1; }
   details.fold .sum.alert { color: var(--red); font-weight: 800; }
+  .pagehead { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+  .pagehead h1 { margin-right: auto; }
   .family { margin-top: 2rem; border-top: 3px dashed var(--line); padding-top: 0.5rem; }
   .family summary { cursor: pointer; font-weight: 700; color: var(--blue); font-size: 1rem; }
   .toast { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); background: var(--green);
@@ -213,7 +215,7 @@ function drawTabs() {
 window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k && k !== tab) { tab = k; drawTabs(); render(); } });
 function busy() {
   if (document.querySelector('input:focus, textarea:focus, select:focus')) return true;
-  if ([...$app.querySelectorAll('[id^="form-"], [id^="mealform-"], [id^="skip-"], [id^="billform-"]')].some(el => el.children.length)) return true;
+  if ([...$app.querySelectorAll('#addbox, [id^="form-"], [id^="mealform-"], [id^="skip-"], [id^="billform-"]')].some(el => el.children.length)) return true;
   if ($app.querySelector('details.panel[open], details.family[open]')) return true;
   return [...$app.querySelectorAll('input, textarea')].some(el => el.type !== 'checkbox' && el.type !== 'search' && el.value && !el.defaultValue);
 }
@@ -554,13 +556,13 @@ async function rMeds() {
     }
     return `<tr><td><b>${relDay(d)}</b></td><td>${items.join('<br>') || '—'}</td></tr>`;
   }).join('');
-  $app.innerHTML = `<h1>💊 Medicine</h1>
+  $app.innerHTML = `${pageHead('💊 Medicine', [['medications', 'Add new']])}
     <h2>Today</h2>${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
     <h2>Pills left and refills</h2>${supply.length ? supply.map(refillCard).join('') : '<p class="empty">No pill counts yet. Add them under "Change this list".</p>'}
     <h2>Last 7 days</h2><table><tr><th>Day</th><th>Doses</th></tr>${rows}</table>
     <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print this</button></p>
     ${familyEditor('medications', meds, MED_FIELDS, m => `<b>${esc(m.name)}</b> ${esc(m.dose || '')} · ${(m.times || []).map(x => fmtTime(x.slice(0,5))).join(', ')}${m.end_date ? ' · ' + courseNote(m) : ' · ongoing'}${m.active ? '' : ' (stopped)'}`)}`;
-  wireDoses(); wireRefills(); wireEditor('medications', meds, MED_FIELDS);
+  wireDoses(); wireRefills(); wireEditor('medications', meds, MED_FIELDS); wireAddNew({ medications: MED_FIELDS });
 }
 
 async function rBp() {
@@ -616,13 +618,13 @@ async function rBills() {
     loadLastPaid(),
   ]);
   const active = bills.filter(b => b.active);
-  $app.innerHTML = `<h1>💵 Bills</h1>
+  $app.innerHTML = `${pageHead('💵 Bills', [['bills', 'Add new']])}
     ${active.map(billCard).join('') || '<p class="empty">No bills yet.</p>'}
     <h2>Recent history</h2>
     ${pays.length ? `<table><tr><th>Bill</th><th>For due date</th><th>Result</th><th>Amount</th><th>Marked</th></tr>${pays.map(p => `<tr><td>${esc(p.bills?.name)}</td><td>${fmtShortDate(p.due_date)}</td>
       <td>${p.status === 'paid' ? '<span class="ok">Paid ✔</span>' : `<b style="color:var(--red)">Problem</b> ${esc(p.note || '')}`}</td><td>${p.amount != null ? money(p.amount) : ''}</td><td>${fmtTs(p.recorded_at)}${latestPay[p.bill_id] === p.id ? ` <button class="btn small ghost noprint" data-undopay="${p.id}">Undo</button>` : ''}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing marked yet.</p>'}
     ${familyEditor('bills', bills, BILL_FIELDS, b => `<b>${esc(b.name)}</b> ${b.fixed_amount ? money(b.amount) : 'varies'} · ${b.autopay ? 'autopay' : 'pays herself'} · ${b.frequency} · next ${fmtShortDate(b.next_due)}${b.active ? '' : ' (off)'}`)}`;
-  wireBills(bills); wireEditor('bills', bills, BILL_FIELDS);
+  wireBills(bills); wireEditor('bills', bills, BILL_FIELDS); wireAddNew({ bills: BILL_FIELDS });
 }
 
 async function rAppts() {
@@ -635,17 +637,16 @@ async function rAppts() {
   const repeating = base.filter(a => a.repeat !== 'none' && (!a.repeat_until || a.repeat_until >= t));
   const editRows = base.filter(a => a.repeat !== 'none' || a.starts_at >= localToUtc(addDays(t, -60), '00:00'));
   bdays.sort((a, b) => nextBday(a).days - nextBday(b).days);
-  $app.innerHTML = `<h1>📅 Calendar</h1>
+  $app.innerHTML = `${pageHead('📅 Calendar', [['appointments', 'Add event'], ['birthdays', 'Add birthday']])}
     <h2>Next 30 days</h2>
     ${up.map(apptCard).join('') || '<p class="empty">Nothing coming up.</p>'}
     ${repeating.length ? `<h2>🔁 Repeating events</h2>${repeating.map(a => `<div class="card"><div class="main"><div class="t">${KIND_ICON[a.kind] || ''} ${esc(a.title)}</div>
       <div class="s">${repeatLabel(a)}${a.all_day ? '' : ' at ' + tsTime(a.starts_at)}${a.location ? ' · ' + esc(a.location) : ''}</div></div></div>`).join('')}` : ''}
-    ${simpleAdd('appointments', 'Add to the calendar', APPT_FIELDS)}
-    ${familyEditor('appointments', editRows, APPT_FIELDS, a => `${KIND_ICON[a.kind] || ''} <b>${esc(a.title)}</b> · ${a.repeat !== 'none' ? repeatLabel(a) + ', starting ' : ''}${a.all_day ? fmtDate(tsDate(a.starts_at)) + ' (no time)' : fmtTs(a.starts_at)}`)}
     <h2>🎂 Birthdays</h2>
     ${bdays.map(bdayCard).join('') || '<p class="empty">No birthdays yet.</p>'}
-    ${familyEditor('birthdays', bdays, BDAY_FIELDS, b => `<b>${esc(b.name)}</b> · ${MONTHS[b.month - 1]} ${b.day}${b.year ? ', ' + b.year : ''}`)}`;
-  wireSimpleAdd('appointments', APPT_FIELDS); wireEditor('appointments', editRows, APPT_FIELDS); wireEditor('birthdays', bdays, BDAY_FIELDS);
+    ${familyEditor('appointments', editRows, APPT_FIELDS, a => `${KIND_ICON[a.kind] || ''} <b>${esc(a.title)}</b> · ${a.repeat !== 'none' ? repeatLabel(a) + ', starting ' : ''}${a.all_day ? fmtDate(tsDate(a.starts_at)) + ' (no time)' : fmtTs(a.starts_at)}`, 'Change calendar events')}
+    ${familyEditor('birthdays', bdays, BDAY_FIELDS, b => `<b>${esc(b.name)}</b> · ${MONTHS[b.month - 1]} ${b.day}${b.year ? ', ' + b.year : ''}`, 'Change birthdays')}`;
+  wireAddNew({ appointments: APPT_FIELDS, birthdays: BDAY_FIELDS }); wireEditor('appointments', editRows, APPT_FIELDS); wireEditor('birthdays', bdays, BDAY_FIELDS);
 }
 
 async function rTodos() {
@@ -653,12 +654,11 @@ async function rTodos() {
     q(sb.from('todos').select('*').is('done_at', null).order('due_date', { nullsFirst: false }).order('created_at')),
     q(sb.from('todos').select('*').not('done_at', 'is', null).order('done_at', { ascending: false }).limit(10)),
   ]);
-  $app.innerHTML = `<h1>✅ To-Do</h1>
+  $app.innerHTML = `${pageHead('✅ To-Do', [['todos', 'Add new']])}
     ${open.map(todoCard).join('') || '<p class="empty">Nothing on the list.</p>'}
-    ${simpleAdd('todos', 'Add something to do', TODO_FIELDS)}
     <h2>Recently done</h2>${done.map(todoCard).join('') || '<p class="empty">None yet.</p>'}
     ${familyEditor('todos', [...open, ...done.filter(d => !d.repeat_of)], TODO_FIELDS, t => `<b>${esc(t.title)}</b>${t.due_date ? ' · ' + fmtShortDate(t.due_date) : ''}`)}`;
-  wireTodos(); wireSimpleAdd('todos', TODO_FIELDS); wireEditor('todos', [...open, ...done.filter(d => !d.repeat_of)], TODO_FIELDS);
+  wireTodos(); wireAddNew({ todos: TODO_FIELDS }); wireEditor('todos', [...open, ...done.filter(d => !d.repeat_of)], TODO_FIELDS);
 }
 
 // ---------- meals ----------
@@ -731,14 +731,14 @@ async function rContacts() {
       CCATS.map(([k, l]) => { const g = list.filter(c => c.category === k); return g.length ? `<h2>${l}</h2>${g.map(contactCard).join('')}` : ''; }).join('') ||
       '<p class="empty">No one found.</p>';
   };
-  $app.innerHTML = `<h1>📞 Contacts</h1>
+  $app.innerHTML = `${pageHead('📞 Contacts', [['contacts', 'Add new']])}
     <label class="f noprint">Find someone<input id="csearch" type="search" placeholder="Type a name" value="${esc(contactSearch)}"></label>
     <div id="clist"></div>
     <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print phone list</button></p>
     ${familyEditor('contacts', all, CONTACT_FIELDS, c => `<b>${esc(c.name)}</b> · ${esc(c.phone || '')}`)}`;
   draw();
   document.getElementById('csearch').addEventListener('input', e => { contactSearch = e.target.value; draw(); });
-  wireEditor('contacts', all, CONTACT_FIELDS);
+  wireEditor('contacts', all, CONTACT_FIELDS); wireAddNew({ contacts: CONTACT_FIELDS });
 }
 const CONTACT_FIELDS = [
   { k: 'name', l: 'Name', req: 1 },
@@ -842,10 +842,27 @@ function wireSimpleAdd(table, fields) {
     await q(sb.from(table).insert(row)); toast('Added'); render();
   };
 }
-function familyEditor(table, rows, fields, summary) {
-  return `<details class="family noprint" id="fam-${table}"><summary>✏️ Change this list</summary>
-    <p class="muted">Add, change or remove items. Changes show up right away on every device.</p>
-    <button class="btn pri small" data-new="${table}">➕ Add new</button>
+function pageHead(title, adds) {
+  return `<div class="pagehead"><h1>${title}</h1><div class="row noprint">${adds.map(([table, label]) => `<button class="btn pri" data-addnew="${table}">➕ ${label}</button>`).join('')}</div></div>
+    <div id="addbox"></div>`;
+}
+function wireAddNew(defs) {
+  const box = document.getElementById('addbox');
+  on('[data-addnew]', 'click', e => {
+    const table = e.currentTarget.dataset.addnew, fields = defs[table], pre = 'a' + table;
+    box.innerHTML = `<div class="panel"><h2 style="margin-top:0">Add new</h2>${fields.map(f => fieldHtml(pre, f)).join('')}
+      <div class="row"><button class="btn go" id="asave">Save</button><button class="btn ghost" id="acancel">Cancel</button></div></div>`;
+    box.querySelector('input:not([type=checkbox]), select')?.focus();
+    document.getElementById('acancel').onclick = () => box.innerHTML = '';
+    document.getElementById('asave').onclick = async () => {
+      let data; try { data = readFields(pre, fields); } catch (err) { return alert(err.message); }
+      await q(sb.from(table).insert(data)); box.innerHTML = ''; toast('Added'); render();
+    };
+  });
+}
+function familyEditor(table, rows, fields, summary, label = 'Change this list') {
+  return `<details class="family noprint" id="fam-${table}"><summary>✏️ ${label}</summary>
+    <p class="muted">Change or remove items already on the list. To add something new, use the ➕ button at the top. Changes show up right away on every device.</p>
     <div id="form-${table}"></div>
     ${rows.map(r => `<div class="card"><div class="main">${summary(r)}</div><div class="row">
       <button class="btn small ghost" data-edit="${r.id}">Change</button><button class="btn small danger" data-del="${r.id}">Delete</button></div></div>`).join('')}
@@ -866,7 +883,6 @@ function wireEditor(table, rows, fields) {
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     box.querySelector('input:not([type=checkbox]), select')?.focus({ preventScroll: true });
   };
-  $app.querySelector(`[data-new="${table}"]`).onclick = () => open(null);
   on(`#fam-${table} [data-edit]`, 'click', e => open(rows.find(r => r.id === Number(e.currentTarget.dataset.edit))));
   on(`#fam-${table} [data-del]`, 'click', async e => {
     const r = rows.find(x => x.id === Number(e.currentTarget.dataset.del));
