@@ -1,0 +1,16 @@
+name: Keep database awake
+
+on:
+  schedule:
+    - cron: "17 13 * * *"   # once a day, about 8 AM Eastern
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase
+        run: |
+          curl -fsS -X POST "https://lbsaohpwicuhuorsynnl.supabase.co/rest/v1/rpc/ping" \
+            -H "apikey: sb_publishable_FRyWdwxDqR1_3Msba1Slaw_gpt4JKze" \
+            -H "Content-Type: application/json" -d '{}'
