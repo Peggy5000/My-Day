@@ -539,13 +539,12 @@ async function rToday() {
     <h2>📅 Today and tomorrow</h2>${appts.length ? appts.map(apptCard).join('') : '<p class="empty">Nothing on the calendar today or tomorrow.</p>'}
     ${bdays.length ? `<h2>🎂 Birthdays this week</h2>${bdays.map(bdayCard).join('')}` : ''}
     ${memorials.map(memorialCard).join('')}
-    <h2>✅ Things to do</h2>${todos.length ? todos.map(todoCard).join('') : '<p class="empty">Nothing on the list. Enjoy your day!</p>'}${todosDone.map(todoCard).join('')}
+    <h2>✅ Things to do</h2>${refillShown.map(refillCard).join('')}${todos.length ? todos.map(todoCard).join('') : (refillShown.length ? '' : '<p class="empty">Nothing on the list. Enjoy your day!</p>')}${todosDone.map(todoCard).join('')}
     <h2>💵 Bills that need you</h2>${billsDue.length ? billsDue.map(billCard).join('') : '<p class="empty">All bills are fine right now.</p>'}
     ${markedToday.map(paidCard).join('')}
     <h2>🍽️ What I ate today</h2>${mealsToday(meals)}
     <h2>💊 Medicine today</h2>
       ${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
-      ${refillShown.length ? `<h2>💊 Refills</h2>${refillShown.map(refillCard).join('')}` : ''}
     <h2>❤️ Blood pressure</h2>
     <div class="card ${bpToday ? 'done' : ''}"><div class="main">${bpToday
       ? `<div class="t">Checked today: ${bp[0].systolic}/${bp[0].diastolic}</div><div class="s">at ${tsTime(bp[0].taken_at)} <button class="btn small ghost" data-unbp="${bp[0].id}">Undo</button></div>`
