@@ -791,7 +791,6 @@ const fixUrl = u => /^https?:\/\//i.test(u) ? u : 'https://' + u.replace(/^\/+/,
 async function rOnline() {
   const links = await q(sb.from('links').select('*').order('sort').order('name'));
   $app.innerHTML = `${pageHead('🌐 Online', [['links', 'Add new']])}
-    <p class="muted">Tap a button to open it. It opens in a new tab, and this page stays open behind it.</p>
     <div class="tiles">${links.map(l => `<a class="tile" href="${esc(fixUrl(l.url))}" target="_blank" rel="noopener">
       <span class="ic">${esc(l.icon || '🌐')}</span><span><span class="nm">${esc(l.name)}</span>${l.note ? `<br><span class="nt">${esc(l.note)}</span>` : ''}</span></a>`).join('') || '<p class="empty">No websites yet.</p>'}</div>
     ${familyEditor('links', links, LINK_FIELDS, l => `${esc(l.icon || '🌐')} <b>${esc(l.name)}</b> · ${esc(l.url)}`)}
@@ -935,7 +934,6 @@ function wireAddNew(defs) {
 }
 function familyEditor(table, rows, fields, summary, label = 'Change this list') {
   return `<details class="family noprint" id="fam-${table}"><summary>✏️ ${label}</summary>
-    <p class="muted">Change or remove items already on the list. To add something new, use the ➕ button at the top. Changes show up right away on every device.</p>
     <div id="form-${table}"></div>
     ${rows.map(r => `<div class="card"><div class="main">${summary(r)}</div><div class="row">
       <button class="btn small ghost" data-edit="${r.id}">Change</button><button class="btn small danger" data-del="${r.id}">Delete</button></div></div>`).join('')}
