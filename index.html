@@ -869,7 +869,7 @@ const LINK_FIELDS = [
   { k: 'name', l: 'Name on the button (e.g. My blog, Google, Facebook)', req: 1 },
   { k: 'url', l: 'Web address (e.g. www.google.com)', req: 1 },
   { k: 'icon', l: 'Picture (optional, one emoji like 📰 ✍️ 📧 📺 🛒)' },
-  { k: 'section', l: 'Section (pick one or type a new one, e.g. General, Blogs, Shopping)', def: 'General', req: 1, suggest: () => linkSections.length ? linkSections : ['General'] },
+  { k: 'section', l: 'Section', type: 'choice', def: 'General', req: 1, choices: () => linkSections.length ? linkSections : ['General'] },
   { k: 'note', l: 'Short note under the name (optional)' },
 ];
 
@@ -934,6 +934,12 @@ function fieldHtml(table, f, row) {
   if (table.endsWith('appointments') && row) { if (f.k === 'date') v = tsDate(row.starts_at); if (f.k === 'time') v = row.all_day ? '' : new Date(row.starts_at).toLocaleTimeString('en-GB', { timeZone: tz(), hour: '2-digit', minute: '2-digit' }); }
   if (f.type === 'bool') return `<label class="f"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}>${f.l}</label>`;
   if (f.type === 'select') return `<label class="f">${f.l}<select id="${id}">${f.opts.map(([a, b]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
+  if (f.type === 'choice') {
+    const opts = [...new Set([...f.choices(), ...(v ? [v] : [])])];
+    return `<label class="f">${f.l}<select id="${id}" onchange="this.nextElementSibling.hidden = this.value !== '__new'; if (this.value === '__new') this.nextElementSibling.focus();">
+      ${opts.map(o => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}<option value="__new">➕ New section…</option></select>
+      <input id="${id}-new" type="text" placeholder="Name of the new section, e.g. Blogs" hidden></label>`;
+  }
   if (f.type === 'times') v = (v || []).map(x => fmtTime(x.slice(0, 5))).join(', ');
   const type = f.type === 'times' ? 'text' : (f.type || 'text');
   const dl = f.suggest ? `<datalist id="${id}-dl">${f.suggest().map(o => `<option value="${esc(o)}">`).join('')}</datalist>` : '';
@@ -944,6 +950,7 @@ function readFields(table, fields) {
   for (const f of fields) {
     const el = document.getElementById(`f-${table}-${f.k}`);
     let v = f.type === 'bool' ? el.checked : el.value.trim();
+    if (f.type === 'choice' && v === '__new') v = document.getElementById(`f-${table}-${f.k}-new`).value.trim();
     if (f.req && (v === '' || v == null)) throw new Error(`Please fill in "${f.l}"`);
     if (f.type === 'number' || f.int) v = v === '' ? null : Number(v);
     if (f.type === 'date' && v === '') v = null;
