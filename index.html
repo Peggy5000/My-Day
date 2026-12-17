@@ -457,19 +457,25 @@ async function supplyList() {
 }
 function refillCard(r) {
   const { m } = r;
+  const alert = r.low || r.needDoc;
   const runOut = r.days != null ? fmtShortDate(addDays(today(), r.days)) : '';
-  const status = r.low ? (m.refill_ordered_on ? `Refill ordered ${fmtShortDate(m.refill_ordered_on)}. Remember to pick it up. <button class="btn small ghost" data-unorder="${m.id}">Undo</button>` : '<b>Time to order a refill</b>') : '';
-  const rxLine = m.refills_left == null ? '' : m.refills_left > 0 ? `<div class="s">Refills left on prescription: ${m.refills_left}</div>`
-    : m.doctor_contacted_on ? `<div class="s">No refills left. Doctor contacted ${fmtShortDate(m.doctor_contacted_on)}. <button class="btn small ghost" data-uncalled="${m.id}">Undo</button></div>`
-    : `<div class="s"><b>⚠ No refills left.</b> Call ${esc(m.prescriber || 'the doctor')} for a new prescription.</div>`;
-  return `<div class="card ${r.low || r.needDoc ? (m.refill_ordered_on && !r.needDoc ? 'warn' : 'bad') : ''}"><div class="main">
-    <div class="t">${esc(m.name)}</div>
+  const headline = r.needDoc && !m.doctor_contacted_on ? `<b>⚠ No refills left.</b> Call ${esc(m.prescriber || 'the doctor')} for a new prescription.`
+    : alert && !m.refill_ordered_on ? '<b>Time to get a refill</b>' : '';
+  const steps = !alert ? '' : `<div class="s">
+      ${m.doctor_contacted_on ? `✔ Called ${fmtShortDate(m.doctor_contacted_on)} <button class="btn small ghost" data-uncalled="${m.id}">Undo</button>` : ''}
+      ${m.refill_ordered_on ? ` ✔ Ordered ${fmtShortDate(m.refill_ordered_on)}, remember to pick it up <button class="btn small ghost" data-unorder="${m.id}">Undo</button>` : ''}</div>`;
+  const contact = alert ? [m.prescriber && (m.refills_left === 0 ? 'Doctor: ' + esc(m.prescriber) : ''), m.pharmacy && 'Pharmacy: ' + esc(m.pharmacy), m.rx_number && 'Rx #' + esc(m.rx_number)].filter(Boolean).join(' · ') : '';
+  return `<div class="card ${alert ? (m.refill_ordered_on ? 'warn' : 'bad') : ''}"><div class="main">
+    <div class="t">💊 ${esc(m.name)}</div>
     <div class="s">${r.remaining} pills left · about ${r.days} days · runs out around ${runOut}</div>
-    ${r.refillToday ? `<div class="s ok">✔ Got ${Number(r.refillToday.added)} new pills today ` + `<button class="btn small ghost" data-unrefill="${r.refillToday.id}">Undo</button></div>` : ''}
-    ${status ? `<div class="s">${status}</div>` : ''}${rxLine}
-    ${r.low && (m.pharmacy || m.rx_number) ? `<div class="s">${esc(m.pharmacy || '')}${m.rx_number ? ' · Rx #' + esc(m.rx_number) : ''}</div>` : ''}</div>
-    <div class="row">${r.needDoc ? `<button class="btn pri" data-calleddoc="${m.id}">I called the doctor</button>` : ''}${r.low && !m.refill_ordered_on ? `<button class="btn pri" data-ordered="${m.id}">I ordered it</button>` : ''}
-      <button class="btn ${r.low ? 'go' : 'ghost small'}" data-picked="${m.id}">Got new pills</button></div></div>`;
+    ${m.refills_left != null && !(r.needDoc && !m.doctor_contacted_on) ? `<div class="s">Refills left on prescription: ${m.refills_left}</div>` : ''}
+    ${headline ? `<div class="s">${headline}</div>` : ''}${steps}
+    ${contact ? `<div class="s">${contact}</div>` : ''}
+    ${r.refillToday ? `<div class="s ok">✔ Got ${Number(r.refillToday.added)} new pills today <button class="btn small ghost" data-unrefill="${r.refillToday.id}">Undo</button></div>` : ''}</div>
+    <div class="row">
+      ${alert && !m.doctor_contacted_on ? `<button class="btn pri" data-calleddoc="${m.id}">I called Dr./Pharmacy</button>` : ''}
+      ${alert && !m.refill_ordered_on ? `<button class="btn pri" data-ordered="${m.id}">They ordered it</button>` : ''}
+      <button class="btn ${alert ? 'go' : 'ghost small'}" data-picked="${m.id}">Got the pills</button></div></div>`;
 }
 function wireRefills() {
   on('[data-ordered]', 'click', async e => {
@@ -481,11 +487,11 @@ function wireRefills() {
     toast('Marked. Thank you!'); render();
   });
   on('[data-unorder]', 'click', async e => {
-    if (!confirm('Undo "I ordered it"?')) return;
+    if (!confirm('Undo "They ordered it"?')) return;
     await q(sb.from('medications').update({ refill_ordered_on: null }).eq('id', Number(e.currentTarget.dataset.unorder))); render();
   });
   on('[data-uncalled]', 'click', async e => {
-    if (!confirm('Undo "I called the doctor"?')) return;
+    if (!confirm('Undo "I called Dr./Pharmacy"?')) return;
     await q(sb.from('medications').update({ doctor_contacted_on: null }).eq('id', Number(e.currentTarget.dataset.uncalled))); render();
   });
   on('[data-unrefill]', 'click', async e => {
