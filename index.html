@@ -135,7 +135,10 @@ const TABS = [
   ['today', '🏠', 'Today'], ['online', '🌐', 'Online'], ['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'],
   ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Calendar'], ['todos', '✅', 'To-Do'], ['contacts', '📞', 'Contacts'],
 ];
-let tab = location.hash.slice(1) || 'today';
+const incoming = new URLSearchParams(location.search);
+let pendingLink = incoming.get('addurl') ? { url: incoming.get('addurl'), name: (incoming.get('addname') || '').split(/ [|\-–—:] /)[0].trim().slice(0, 60) } : null;
+if (pendingLink) history.replaceState(null, '', location.pathname + '#online');
+let tab = pendingLink ? 'online' : (location.hash.slice(1) || 'today');
 let settings = { timezone: 'America/New_York', mom_name: 'Mom', bill_warn_days: 5 };
 let me = null;
 
@@ -780,6 +783,10 @@ const CONTACT_FIELDS = [
 ];
 
 // ---------- online ----------
+function bookmarklet() {
+  const app = location.origin + location.pathname;
+  return "javascript:void(window.open('" + app + "?addurl='+encodeURIComponent(location.href)+'&addname='+encodeURIComponent(document.title),'_blank'))";
+}
 const fixUrl = u => /^https?:\/\//i.test(u) ? u : 'https://' + u.replace(/^\/+/, '');
 async function rOnline() {
   const links = await q(sb.from('links').select('*').order('sort').order('name'));
@@ -787,8 +794,21 @@ async function rOnline() {
     <p class="muted">Tap a button to open it. It opens in a new tab, and this page stays open behind it.</p>
     <div class="tiles">${links.map(l => `<a class="tile" href="${esc(fixUrl(l.url))}" target="_blank" rel="noopener">
       <span class="ic">${esc(l.icon || '🌐')}</span><span><span class="nm">${esc(l.name)}</span>${l.note ? `<br><span class="nt">${esc(l.note)}</span>` : ''}</span></a>`).join('') || '<p class="empty">No websites yet.</p>'}</div>
-    ${familyEditor('links', links, LINK_FIELDS, l => `${esc(l.icon || '🌐')} <b>${esc(l.name)}</b> · ${esc(l.url)}`)}`;
+    ${familyEditor('links', links, LINK_FIELDS, l => `${esc(l.icon || '🌐')} <b>${esc(l.name)}</b> · ${esc(l.url)}`)}
+    <details class="family noprint" id="bm-setup"><summary>⭐ Set up the "Add to My Day" button</summary>
+      <p>This puts a button on the browser's favorites bar. When she's on a website she likes, she taps it, and My Day opens with that site filled in. She just taps <b>Save</b>.</p>
+      <ol><li>In Edge, press <b>Ctrl + Shift + B</b> so the favorites bar shows under the address bar.</li>
+        <li>Drag this button up onto the favorites bar: <a class="btn pri" style="text-decoration:none" href="${bookmarklet().replace(/&/g, '&amp;')}" onclick="alert('Drag this button up to the favorites bar instead of clicking it.'); return false;">➕ Add to My Day</a></li>
+        <li>Done. Try it: go to any website and tap "➕ Add to My Day" on the favorites bar.</li></ol></details>`;
   wireAddNew({ links: LINK_FIELDS }); wireEditor('links', links, LINK_FIELDS);
+  if (pendingLink) {
+    const pl = pendingLink; pendingLink = null;
+    $app.querySelector('[data-addnew="links"]').click();
+    document.getElementById('f-alinks-url').value = pl.url;
+    document.getElementById('f-alinks-name').value = pl.name;
+    document.getElementById('f-alinks-name').focus();
+    document.querySelector('#addbox h2').textContent = 'Add this website to Online?';
+  }
 }
 const LINK_FIELDS = [
   { k: 'name', l: 'Name on the button (e.g. My blog, Google, Facebook)', req: 1 },
