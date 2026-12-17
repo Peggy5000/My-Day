@@ -431,7 +431,7 @@ function todoCard(t) {
   const when = t.done_at ? `Done ${tsDate(t.done_at) === today() ? 'today' : fmtShortDate(tsDate(t.done_at))}` : t.due_date ? 'Due ' + relDay(t.due_date) : '';
   return `<div class="card ${t.done_at ? 'done' : ''}"><div class="main"><div class="t">${esc(t.title)}</div>
     ${when || rep ? `<div class="s">${[when, rep].filter(Boolean).join(' · ')}</div>` : ''}</div>
-    ${t.done_at ? `<button class="btn small ghost" data-reopen="${t.id}">Not done</button>` : `<button class="btn go" data-done="${t.id}">Done</button>`}</div>`;
+    ${t.done_at ? `<button class="btn small ghost" data-reopen="${t.id}">Undo</button>` : `<button class="btn go" data-done="${t.id}">Done</button>`}</div>`;
 }
 function wireTodos() {
   on('[data-done]', 'click', async e => { await q(sb.rpc('complete_todo', { p_id: Number(e.currentTarget.dataset.done) })); toast('Nice job!'); render(); });
@@ -440,28 +440,32 @@ function wireTodos() {
 
 // ---------- refills ----------
 async function supplyList() {
-  const [meds, sup] = await Promise.all([
+  const t = today();
+  const [meds, sup, refills] = await Promise.all([
     q(sb.from('medications').select('*').eq('active', true).order('name')),
     q(sb.from('med_supply').select('*')),
+    q(sb.from('med_refills').select('*').gte('created_at', localToUtc(t, '00:00')).order('created_at', { ascending: false })),
   ]);
-  const t = today();
   return meds.filter(m => m.supply_count != null && (!m.end_date || m.end_date >= t)).map(m => {
     const x = sup.find(y => y.id === m.id) || {};
     const days = x.days_left == null ? null : Number(x.days_left);
     return { m, remaining: x.remaining == null ? null : Number(x.remaining), days, low: days != null && days <= m.refill_warn_days,
-      needDoc: m.refills_left === 0 && !m.doctor_contacted_on && days != null && days <= m.refill_warn_days + 14 };
+      needDoc: m.refills_left === 0 && !m.doctor_contacted_on && days != null && days <= m.refill_warn_days + 14,
+      refillToday: refills.find(f => f.medication_id === m.id),
+      orderedToday: m.refill_ordered_on === t, calledToday: m.doctor_contacted_on === t };
   }).sort((a, b) => (a.days ?? 1e9) - (b.days ?? 1e9));
 }
 function refillCard(r) {
   const { m } = r;
   const runOut = r.days != null ? fmtShortDate(addDays(today(), r.days)) : '';
-  const status = r.low ? (m.refill_ordered_on ? `Refill ordered ${fmtShortDate(m.refill_ordered_on)}. Remember to pick it up.` : '<b>Time to order a refill</b>') : '';
+  const status = r.low ? (m.refill_ordered_on ? `Refill ordered ${fmtShortDate(m.refill_ordered_on)}. Remember to pick it up. <button class="btn small ghost" data-unorder="${m.id}">Undo</button>` : '<b>Time to order a refill</b>') : '';
   const rxLine = m.refills_left == null ? '' : m.refills_left > 0 ? `<div class="s">Refills left on prescription: ${m.refills_left}</div>`
-    : m.doctor_contacted_on ? `<div class="s">No refills left. Doctor contacted ${fmtShortDate(m.doctor_contacted_on)}.</div>`
+    : m.doctor_contacted_on ? `<div class="s">No refills left. Doctor contacted ${fmtShortDate(m.doctor_contacted_on)}. <button class="btn small ghost" data-uncalled="${m.id}">Undo</button></div>`
     : `<div class="s"><b>⚠ No refills left.</b> Call ${esc(m.prescriber || 'the doctor')} for a new prescription.</div>`;
   return `<div class="card ${r.low || r.needDoc ? (m.refill_ordered_on && !r.needDoc ? 'warn' : 'bad') : ''}"><div class="main">
     <div class="t">${esc(m.name)}</div>
     <div class="s">${r.remaining} pills left · about ${r.days} days · runs out around ${runOut}</div>
+    ${r.refillToday ? `<div class="s ok">✔ Got ${Number(r.refillToday.added)} new pills today ` + `<button class="btn small ghost" data-unrefill="${r.refillToday.id}">Undo</button></div>` : ''}
     ${status ? `<div class="s">${status}</div>` : ''}${rxLine}
     ${r.low && (m.pharmacy || m.rx_number) ? `<div class="s">${esc(m.pharmacy || '')}${m.rx_number ? ' · Rx #' + esc(m.rx_number) : ''}</div>` : ''}</div>
     <div class="row">${r.needDoc ? `<button class="btn pri" data-calleddoc="${m.id}">I called the doctor</button>` : ''}${r.low && !m.refill_ordered_on ? `<button class="btn pri" data-ordered="${m.id}">I ordered it</button>` : ''}
@@ -475,6 +479,18 @@ function wireRefills() {
   on('[data-calleddoc]', 'click', async e => {
     await q(sb.from('medications').update({ doctor_contacted_on: today() }).eq('id', Number(e.currentTarget.dataset.calleddoc)));
     toast('Marked. Thank you!'); render();
+  });
+  on('[data-unorder]', 'click', async e => {
+    if (!confirm('Undo "I ordered it"?')) return;
+    await q(sb.from('medications').update({ refill_ordered_on: null }).eq('id', Number(e.currentTarget.dataset.unorder))); render();
+  });
+  on('[data-uncalled]', 'click', async e => {
+    if (!confirm('Undo "I called the doctor"?')) return;
+    await q(sb.from('medications').update({ doctor_contacted_on: null }).eq('id', Number(e.currentTarget.dataset.uncalled))); render();
+  });
+  on('[data-unrefill]', 'click', async e => {
+    if (!confirm('Undo the new pills? The pill count goes back to what it was.')) return;
+    await q(sb.rpc('undo_refill', { p_refill_id: Number(e.currentTarget.dataset.unrefill) })); render();
   });
   on('[data-picked]', 'click', async e => {
     const id = Number(e.currentTarget.dataset.picked);
@@ -501,7 +517,9 @@ async function rToday() {
     q(sb.from('bp_readings').select('*').order('taken_at', { ascending: false }).limit(1)),
   ]);
   const meals = await q(sb.from('meals').select('*').eq('meal_date', t).order('eaten_at'));
-  const lowMeds = (await supplyList()).filter(r => r.low || r.needDoc);
+  const supAll = await supplyList();
+  const lowMeds = supAll.filter(r => r.low || r.needDoc);
+  const refillShown = supAll.filter(r => r.low || r.needDoc || r.refillToday || r.calledToday);
   const allB = await q(sb.from('birthdays').select('*'));
   const bdays = allB.filter(b => nextBday(b).days <= 7).sort((a, b) => nextBday(a).days - nextBday(b).days);
   const memorials = allB.filter(b => b.death_date && nextMemorial(b).days <= 7 && nextMemorial(b).years > 0);
@@ -527,13 +545,14 @@ async function rToday() {
     <details class="fold" id="fold-meals"><summary><span>🍽️ What I ate today</span><span class="sum">${mealSummary}</span></summary>${mealsToday(meals)}</details>
     <details class="fold" id="fold-meds"><summary><span>💊 Medicine today</span><span class="sum ${dueNow ? 'alert' : ''}">${medSummary}</span></summary>
       ${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
-      ${lowMeds.length ? `<h2>Refills needed</h2>${lowMeds.map(refillCard).join('')}` : ''}</details>
+      ${refillShown.length ? `<h2>Refills</h2>${refillShown.map(refillCard).join('')}` : ''}</details>
     <h2>❤️ Blood pressure</h2>
     <div class="card ${bpToday ? 'done' : ''}"><div class="main">${bpToday
-      ? `<div class="t">Checked today: ${bp[0].systolic}/${bp[0].diastolic}</div><div class="s">at ${tsTime(bp[0].taken_at)}</div>`
+      ? `<div class="t">Checked today: ${bp[0].systolic}/${bp[0].diastolic}</div><div class="s">at ${tsTime(bp[0].taken_at)} <button class="btn small ghost" data-unbp="${bp[0].id}">Undo</button></div>`
       : `<div class="t">Not checked yet today</div>`}</div>
       <button class="btn pri" id="gobp">Write it down</button></div>`;
   wireDoses(); wireBills(bills); wireTodos(); wireMeals(); wireRefills();
+  on('[data-unbp]', 'click', async e => { if (confirm('Undo this blood pressure reading?')) { await q(sb.from('bp_readings').delete().eq('id', Number(e.currentTarget.dataset.unbp))); render(); } });
   document.getElementById('gobp').onclick = () => { tab = 'bp'; location.hash = 'bp'; drawTabs(); render(); };
 }
 
@@ -669,7 +688,7 @@ function mealsToday(meals) {
     return `<div class="card ${had.length ? 'done' : ''}"><div class="main">
       <div class="t">${ic} ${l}</div>
       ${had.length ? had.map(m => `<div class="s">✔ ${esc(m.what)} <span class="muted">(${tsTime(m.eaten_at)})</span>
-        <button class="btn small ghost" data-delmeal="${m.id}">Remove</button></div>`).join('') : `<div class="s">${k === 'snack' ? 'Any snacks?' : 'Not written down yet'}</div>`}
+        <button class="btn small ghost" data-delmeal="${m.id}">Undo</button></div>`).join('') : `<div class="s">${k === 'snack' ? 'Any snacks?' : 'Not written down yet'}</div>`}
       <div id="mealform-${k}"></div></div>
       <button class="btn ${had.length && k !== 'snack' ? 'ghost' : 'go'}" data-addmeal="${k}">${had.length ? 'Add more' : 'I ate'}</button></div>`;
   }).join('');
@@ -689,7 +708,7 @@ function wireMeals() {
     inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') save(); });
   });
   on('[data-delmeal]', 'click', async e => {
-    if (!confirm('Remove this?')) return;
+    if (!confirm('Undo this meal?')) return;
     await q(sb.from('meals').delete().eq('id', Number(e.currentTarget.dataset.delmeal))); render();
   });
 }
