@@ -41,15 +41,13 @@
   .clock { font-size: 1.1rem; text-align: right; }
   .wx { font-size: 1.1rem; font-weight: 700; margin-top: 0.15rem; }
   .wx .lh { font-weight: 400; opacity: 0.9; }
-  nav.tabs { margin: 1rem 0; }
-  nav.tabs .big, nav.tabs .small { display: grid; gap: 0.5rem; }
-  nav.tabs .big { grid-template-columns: 1fr 1fr; margin-bottom: 0.6rem; }
-  nav.tabs .big button { font-size: 1.4rem; padding: 1rem 0.5rem; }
-  nav.tabs .big button .ic { font-size: 2.4rem; }
-  nav.tabs .small { grid-template-columns: repeat(4, 1fr); }
-  @media (min-width: 900px) { nav.tabs .small { grid-template-columns: repeat(7, 1fr); } }
-  nav.tabs .small button { font-size: 0.75rem; padding: 0.4rem 0.2rem; border-width: 2px; }
-  nav.tabs .small button .ic { font-size: 1.2rem; }
+  nav.tabs { margin: 1rem 0; display: grid; gap: 0.6rem; grid-template-columns: repeat(2, 1fr); }
+  @media (min-width: 900px) { nav.tabs { grid-template-columns: repeat(4, 1fr); } }
+  nav.tabs button { font-size: 1.3rem !important; }
+  nav.tabs button .ic { font-size: 2.2rem !important; }
+  .setupgrid { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); margin: 1rem 0; }
+  .setupgrid button { padding: 0.9rem 0.5rem; border: 3px solid var(--blue); background: #fff; color: var(--blue); border-radius: var(--radius); font-weight: 700; }
+  .setupgrid button .ic { display: block; font-size: 1.8rem; }
   nav.tabs button { padding: 0.7rem 0.3rem; border: 3px solid var(--blue); background: #fff;
     color: var(--blue); border-radius: var(--radius); font-weight: 700; font-size: 0.95rem; }
   nav.tabs button .ic { display: block; font-size: 1.6rem; line-height: 1.1; }
@@ -142,10 +140,9 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: tr
 
 const $app = document.getElementById('app');
 const $tabs = document.getElementById('tabs');
-const TABS = [
-  ['today', '🏠', 'Today'], ['online', '🌐', 'Online'], ['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'],
-  ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Calendar'], ['todos', '✅', 'To-Do'], ['contacts', '📞', 'Contacts'],
-];
+const TABS = [['today', '🏠', 'Today'], ['online', '🌐', 'Online'], ['setup', '⚙️', 'Setup'], ['contacts', '📞', 'Contacts']];
+const SETUP_PAGES = [['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'], ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Calendar'], ['todos', '✅', 'To-Do']];
+const isSetupPage = k => SETUP_PAGES.some(p => p[0] === k);
 const incoming = new URLSearchParams(location.search);
 let pendingLink = incoming.get('addurl') ? { url: incoming.get('addurl'), name: (incoming.get('addname') || '').split(/ [|\-–—:] /)[0].trim().slice(0, 60) } : null;
 if (pendingLink) history.replaceState(null, '', location.pathname + '#online');
@@ -248,10 +245,8 @@ function showLogin(mode = 'in') {
 
 // ---------- nav ----------
 function drawTabs() {
-  const btn = ([k, ic, l]) => `<button data-k="${k}" class="${k === tab ? 'on' : ''}"><span class="ic">${ic}</span>${l}</button>`;
-  const BIG = ['today', 'online'];
-  $tabs.innerHTML = `<div class="big">${TABS.filter(t => BIG.includes(t[0])).map(btn).join('')}</div>
-    <div class="small">${TABS.filter(t => !BIG.includes(t[0])).map(btn).join('')}</div>`;
+  const on = k => k === tab || (k === 'setup' && isSetupPage(tab));
+  $tabs.innerHTML = TABS.map(([k, ic, l]) => `<button data-k="${k}" class="${on(k) ? 'on' : ''}"><span class="ic">${ic}</span>${l}</button>`).join('');
   $tabs.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.k; location.hash = tab; drawTabs(); render(); scrollTo(0, 0); });
 }
 window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k && k !== tab) { tab = k; drawTabs(); render(); } });
@@ -261,12 +256,21 @@ function busy() {
   if ($app.querySelector('details.panel[open], details.family[open]')) return true;
   return [...$app.querySelectorAll('input, textarea')].some(el => el.type !== 'checkbox' && el.type !== 'search' && el.value && !el.defaultValue);
 }
+function goTab(k) { tab = k; location.hash = k; drawTabs(); render(); scrollTo(0, 0); }
+async function rSetup() {
+  $app.innerHTML = `<h1>⚙️ Setup</h1><div class="setupgrid">${SETUP_PAGES.map(([k, ic, l]) => `<button data-go="${k}"><span class="ic">${ic}</span>${l}</button>`).join('')}</div>`;
+  on('[data-go]', 'click', e => goTab(e.currentTarget.dataset.go));
+}
 async function render() {
   const openIds = [...$app.querySelectorAll('details[open][id]')].map(d => d.id);
   await renderPage();
+  if (isSetupPage(tab)) {
+    $app.insertAdjacentHTML('afterbegin', '<p class="noprint" style="margin:0"><button class="btn ghost small" id="backsetup">← Back to Setup</button></p>');
+    document.getElementById('backsetup').onclick = () => goTab('setup');
+  }
   openIds.forEach(id => document.getElementById(id)?.setAttribute('open', ''));
 }
-async function renderPage() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, contacts: rContacts, online: rOnline, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
+async function renderPage() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, contacts: rContacts, online: rOnline, setup: rSetup, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
 function stripActions(sel) { $app.querySelectorAll(sel).forEach(el => el.remove()); }
 function on(sel, ev, fn) { $app.querySelectorAll(sel).forEach(el => el.addEventListener(ev, fn)); }
 
