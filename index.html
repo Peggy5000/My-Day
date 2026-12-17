@@ -41,7 +41,7 @@
   .clock { font-size: 1.1rem; }
   nav.tabs { display: grid; gap: 0.5rem; margin: 1rem 0; }
   nav.tabs { grid-template-columns: repeat(4, 1fr); }
-  @media (min-width: 900px) { nav.tabs { grid-template-columns: repeat(8, 1fr); } }
+  @media (min-width: 900px) { nav.tabs { grid-template-columns: repeat(9, 1fr); } }
   nav.tabs button { padding: 0.7rem 0.3rem; border: 3px solid var(--blue); background: #fff;
     color: var(--blue); border-radius: var(--radius); font-weight: 700; font-size: 0.95rem; }
   nav.tabs button .ic { display: block; font-size: 1.6rem; line-height: 1.1; }
@@ -90,6 +90,13 @@
   details.fold .sum.alert { color: var(--red); font-weight: 800; }
   .pagehead { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
   .pagehead h1 { margin-right: auto; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 1rem; margin: 1rem 0; }
+  a.tile { display: flex; align-items: center; gap: 0.9rem; background: #fff; border: 3px solid var(--blue); border-radius: var(--radius);
+    padding: 1rem 1.1rem; color: var(--ink); text-decoration: none; min-height: 5rem; }
+  a.tile:hover { background: var(--blue-l); }
+  a.tile .ic { font-size: 2.4rem; line-height: 1; }
+  a.tile .nm { font-size: 1.2rem; font-weight: 800; color: var(--blue); }
+  a.tile .nt { font-size: 0.85rem; color: var(--muted); }
   .family { margin-top: 2rem; border-top: 3px dashed var(--line); padding-top: 0.5rem; }
   .family summary { cursor: pointer; font-weight: 700; color: var(--blue); font-size: 1rem; }
   .toast { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); background: var(--green);
@@ -125,7 +132,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: tr
 const $app = document.getElementById('app');
 const $tabs = document.getElementById('tabs');
 const TABS = [
-  ['today', '🏠', 'Today'], ['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'],
+  ['today', '🏠', 'Today'], ['online', '🌐', 'Online'], ['meds', '💊', 'Medicine'], ['bp', '❤️', 'Blood Pressure'],
   ['meals', '🍽️', 'Meals'], ['bills', '💵', 'Bills'], ['appts', '📅', 'Calendar'], ['todos', '✅', 'To-Do'], ['contacts', '📞', 'Contacts'],
 ];
 let tab = location.hash.slice(1) || 'today';
@@ -224,7 +231,7 @@ async function render() {
   await renderPage();
   openIds.forEach(id => document.getElementById(id)?.setAttribute('open', ''));
 }
-async function renderPage() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, contacts: rContacts, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
+async function renderPage() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, contacts: rContacts, online: rOnline, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
 function stripActions(sel) { $app.querySelectorAll(sel).forEach(el => el.remove()); }
 function on(sel, ev, fn) { $app.querySelectorAll(sel).forEach(el => el.addEventListener(ev, fn)); }
 
@@ -772,6 +779,25 @@ const CONTACT_FIELDS = [
   { k: 'favorite', l: 'Show at the top (favorite)', type: 'bool' },
 ];
 
+// ---------- online ----------
+const fixUrl = u => /^https?:\/\//i.test(u) ? u : 'https://' + u.replace(/^\/+/, '');
+async function rOnline() {
+  const links = await q(sb.from('links').select('*').order('sort').order('name'));
+  $app.innerHTML = `${pageHead('🌐 Online', [['links', 'Add new']])}
+    <p class="muted">Tap a button to open it. It opens in a new tab, and this page stays open behind it.</p>
+    <div class="tiles">${links.map(l => `<a class="tile" href="${esc(fixUrl(l.url))}" target="_blank" rel="noopener">
+      <span class="ic">${esc(l.icon || '🌐')}</span><span><span class="nm">${esc(l.name)}</span>${l.note ? `<br><span class="nt">${esc(l.note)}</span>` : ''}</span></a>`).join('') || '<p class="empty">No websites yet.</p>'}</div>
+    ${familyEditor('links', links, LINK_FIELDS, l => `${esc(l.icon || '🌐')} <b>${esc(l.name)}</b> · ${esc(l.url)}`)}`;
+  wireAddNew({ links: LINK_FIELDS }); wireEditor('links', links, LINK_FIELDS);
+}
+const LINK_FIELDS = [
+  { k: 'name', l: 'Name on the button (e.g. My blog, Google, Facebook)', req: 1 },
+  { k: 'url', l: 'Web address (e.g. www.google.com)', req: 1 },
+  { k: 'icon', l: 'Picture (optional, one emoji like 📰 ✍️ 📧 📺 🛒)' },
+  { k: 'note', l: 'Short note under the name (optional)' },
+  { k: 'sort', l: 'Order (lower numbers show first)', type: 'number', int: 1, def: 100, req: 1 },
+];
+
 // ---------- editing (lists) ----------
 const MED_FIELDS = [
   { k: 'name', l: 'Medicine name', req: 1 }, { k: 'dose', l: 'Dose (e.g. 10 mg, 1 pill)' },
@@ -849,6 +875,7 @@ function readFields(table, fields) {
     if (f.type !== 'bool' && v === '') v = null;
     out[f.k] = v;
   }
+  if (table.endsWith('links') && out.url) out.url = fixUrl(out.url);
   if (table.endsWith('todos') && out.repeat && out.repeat !== 'none' && !out.due_date) out.due_date = today();
   if (table.endsWith('appointments')) { out.all_day = !out.time; out.starts_at = localToUtc(out.date, out.time || '09:00'); delete out.date; delete out.time; }
   return out;
