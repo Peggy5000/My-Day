@@ -69,7 +69,7 @@
   label.f input, label.f select, label.f textarea { display: block; width: 100%; margin-top: 0.2rem;
     padding: 0.5rem 0.6rem; border: 2px solid #8a8a8a; border-radius: 10px; background: #fff; }
   label.f input[type=checkbox] { display: inline; width: auto; transform: scale(1.6); margin-right: 0.6rem; }
-  .bp-in { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; }
+  .bp-in { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.8rem; }
   .bp-in input { font-size: 2rem; text-align: center; }
   .bp-big { font-size: 1.6rem; font-weight: 800; }
   .badge { display: inline-block; padding: 0.05rem 0.55rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; }
@@ -542,10 +542,10 @@ async function rToday() {
     <h2>✅ Things to do</h2>${todos.length ? todos.map(todoCard).join('') : '<p class="empty">Nothing on the list. Enjoy your day!</p>'}${todosDone.map(todoCard).join('')}
     <h2>💵 Bills that need you</h2>${billsDue.length ? billsDue.map(billCard).join('') : '<p class="empty">All bills are fine right now.</p>'}
     ${markedToday.map(paidCard).join('')}
-    <details class="fold" id="fold-meals"><summary><span>🍽️ What I ate today</span><span class="sum">${mealSummary}</span></summary>${mealsToday(meals)}</details>
-    <details class="fold" id="fold-meds"><summary><span>💊 Medicine today</span><span class="sum ${dueNow ? 'alert' : ''}">${medSummary}</span></summary>
+    <h2>🍽️ What I ate today</h2>${mealsToday(meals)}
+    <h2>💊 Medicine today</h2>
       ${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
-      ${refillShown.length ? `<h2>Refills</h2>${refillShown.map(refillCard).join('')}` : ''}</details>
+      ${refillShown.length ? `<h2>💊 Refills</h2>${refillShown.map(refillCard).join('')}` : ''}
     <h2>❤️ Blood pressure</h2>
     <div class="card ${bpToday ? 'done' : ''}"><div class="main">${bpToday
       ? `<div class="t">Checked today: ${bp[0].systolic}/${bp[0].diastolic}</div><div class="s">at ${tsTime(bp[0].taken_at)} <button class="btn small ghost" data-unbp="${bp[0].id}">Undo</button></div>`
@@ -593,25 +593,26 @@ async function rBp() {
       <div class="bp-in">
         <label class="f">Top number<input id="sys" type="number" inputmode="numeric" min="50" max="260" placeholder="120"></label>
         <label class="f">Bottom number<input id="dia" type="number" inputmode="numeric" min="30" max="180" placeholder="80"></label>
-        <label class="f">Pulse<input id="pul" type="number" inputmode="numeric" min="20" max="220" placeholder="70"></label>
       </div>
       <label class="f">Note (optional)<input id="bpn" type="text" placeholder="For example: felt dizzy"></label>
       <button class="btn go" id="savebp">Save reading</button></div>
+    ${list[0] && tsDate(list[0].taken_at) === today() ? `<div class="card done"><div class="main"><div class="t">✔ Saved ${list[0].systolic}/${list[0].diastolic}</div><div class="s">today at ${tsTime(list[0].taken_at)}</div></div>
+      <button class="btn ghost" data-delbp="${list[0].id}">Undo</button></div>` : ''}
     <h2>Last 30 days</h2>${bpChart(list)}
     <h2>All readings</h2>
     <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print for the doctor</button></p>
-    <table><tr><th>When</th><th>Reading</th><th>Pulse</th><th>Note</th><th class="noprint"></th></tr>
-    ${list.map(r => `<tr><td>${fmtTs(r.taken_at)}</td><td class="bp-big" style="font-size:1rem;color:${high(r) ? 'var(--red)' : low(r) ? 'var(--amber)' : 'inherit'}">${r.systolic}/${r.diastolic}</td>
-      <td>${r.pulse ?? ''}</td><td>${esc(r.note || '')}</td><td class="noprint"><button class="btn small danger" data-delbp="${r.id}">Delete</button></td></tr>`).join('')}</table>
-    <p class="muted">Readings above 140/90 are shown in red and below 90/60 in amber, so they're easy to spot. Ask her doctor what numbers to watch for.</p>`;
+    <table><tr><th>When</th><th>Reading</th><th>Note</th><th class="noprint"></th></tr>
+    ${list.map((r, i) => `<tr><td>${fmtTs(r.taken_at)}</td><td class="bp-big" style="font-size:1rem;color:${high(r) ? 'var(--red)' : low(r) ? 'var(--amber)' : 'inherit'}">${r.systolic}/${r.diastolic}</td>
+      <td>${esc(r.note || '')}</td><td class="noprint">${i === 0 && tsDate(r.taken_at) === today() ? `<button class="btn small ghost" data-delbp="${r.id}">Undo</button>` : `<button class="btn small danger" data-delbp="${r.id}">Delete</button>`}</td></tr>`).join('')}</table>
+    <p class="muted">Readings above 140/90 are shown in red and below 90/60 in amber.</p>`;
   document.getElementById('savebp').onclick = async () => {
-    const sys = Number(document.getElementById('sys').value), dia = Number(document.getElementById('dia').value), pul = document.getElementById('pul').value;
+    const sys = Number(document.getElementById('sys').value), dia = Number(document.getElementById('dia').value);
     if (!sys || !dia) return alert('Please fill in the top and bottom numbers.');
     if (dia >= sys) return alert('The top number should be bigger than the bottom number. Please check them.');
-    await q(sb.from('bp_readings').insert({ systolic: sys, diastolic: dia, pulse: pul ? Number(pul) : null, note: document.getElementById('bpn').value || null, recorded_by: me.email }));
+    await q(sb.from('bp_readings').insert({ systolic: sys, diastolic: dia, note: document.getElementById('bpn').value || null, recorded_by: me.email }));
     toast(`Saved ${sys}/${dia}`); render();
   };
-  on('[data-delbp]', 'click', async e => { if (confirm('Delete this reading?')) { await q(sb.from('bp_readings').delete().eq('id', Number(e.currentTarget.dataset.delbp))); render(); } });
+  on('[data-delbp]', 'click', async e => { if (confirm('Remove this reading?')) { await q(sb.from('bp_readings').delete().eq('id', Number(e.currentTarget.dataset.delbp))); render(); } });
 }
 function bpChart(list) {
   const since = Date.now() - 30 * 864e5;
@@ -657,12 +658,12 @@ async function rAppts() {
   const editRows = base.filter(a => a.repeat !== 'none' || a.starts_at >= localToUtc(addDays(t, -60), '00:00'));
   bdays.sort((a, b) => nextBday(a).days - nextBday(b).days);
   $app.innerHTML = `${pageHead('📅 Calendar', [['appointments', 'Add event'], ['birthdays', 'Add birthday']])}
-    <h2>Next 30 days</h2>
-    ${up.map(apptCard).join('') || '<p class="empty">Nothing coming up.</p>'}
-    ${repeating.length ? `<h2>🔁 Repeating events</h2>${repeating.map(a => `<div class="card"><div class="main"><div class="t">${KIND_ICON[a.kind] || ''} ${esc(a.title)}</div>
-      <div class="s">${repeatLabel(a)}${a.all_day ? '' : ' at ' + tsTime(a.starts_at)}${a.location ? ' · ' + esc(a.location) : ''}</div></div></div>`).join('')}` : ''}
-    <h2>🎂 Birthdays</h2>
-    ${bdays.map(bdayCard).join('') || '<p class="empty">No birthdays yet.</p>'}
+    ${fold('cal-next', '📅 Next 30 days', up.length ? `${up.length} · next: ${esc(up[0].title)}, ${relDay(tsDate(up[0].starts_at))}` : 'Nothing coming up',
+      up.map(apptCard).join('') || '<p class="empty">Nothing coming up.</p>')}
+    ${repeating.length ? fold('cal-rep', '🔁 Repeating events', `${repeating.length}`, repeating.map(a => `<div class="card"><div class="main"><div class="t">${KIND_ICON[a.kind] || ''} ${esc(a.title)}</div>
+      <div class="s">${repeatLabel(a)}${a.all_day ? '' : ' at ' + tsTime(a.starts_at)}${a.location ? ' · ' + esc(a.location) : ''}</div></div></div>`).join('')) : ''}
+    ${fold('cal-bday', '🎂 Birthdays', bdays.length ? `${bdays.length} · next: ${esc(bdays[0].name)}, ${nextBday(bdays[0]).days === 0 ? 'today' : 'in ' + nextBday(bdays[0]).days + ' days'}` : 'None yet',
+      bdays.map(bdayCard).join('') || '<p class="empty">No birthdays yet.</p>')}
     ${familyEditor('appointments', editRows, APPT_FIELDS, a => `${KIND_ICON[a.kind] || ''} <b>${esc(a.title)}</b> · ${a.repeat !== 'none' ? repeatLabel(a) + ', starting ' : ''}${a.all_day ? fmtDate(tsDate(a.starts_at)) + ' (no time)' : fmtTs(a.starts_at)}`, 'Change calendar events')}
     ${familyEditor('birthdays', bdays, BDAY_FIELDS, b => `<b>${esc(b.name)}</b> · ${MONTHS[b.month - 1]} ${b.day}${b.year ? ', ' + b.year : ''}`, 'Change birthdays')}`;
   wireAddNew({ appointments: APPT_FIELDS, birthdays: BDAY_FIELDS }); wireEditor('appointments', editRows, APPT_FIELDS); wireEditor('birthdays', bdays, BDAY_FIELDS);
@@ -746,8 +747,8 @@ async function rContacts() {
     const list = all.filter(c => !f || [c.name, c.phone, c.notes, c.address].join(' ').toLowerCase().includes(f));
     const favs = list.filter(c => c.favorite);
     document.getElementById('clist').innerHTML =
-      (favs.length && !f ? `<h2>⭐ Favorites</h2>${favs.map(contactCard).join('')}` : '') +
-      CCATS.map(([k, l]) => { const g = list.filter(c => c.category === k); return g.length ? `<h2>${l}</h2>${g.map(contactCard).join('')}` : ''; }).join('') ||
+      (favs.length && !f ? fold('ct-fav', '⭐ Favorites', `${favs.length}`, favs.map(contactCard).join('')) : '') +
+      CCATS.map(([k, l]) => { const g = list.filter(c => c.category === k); return g.length ? fold('ct-' + k, l, `${g.length} ${g.length === 1 ? 'person' : 'people'}`, g.map(contactCard).join(''), !!f) : ''; }).join('') ||
       '<p class="empty">No one found.</p>';
   };
   $app.innerHTML = `${pageHead('📞 Contacts', [['contacts', 'Add new']])}
@@ -861,6 +862,8 @@ function wireSimpleAdd(table, fields) {
     await q(sb.from(table).insert(row)); toast('Added'); render();
   };
 }
+const fold = (id, title, summary, body, open = false) =>
+  `<details class="fold" id="${id}" ${open ? 'open' : ''}><summary><span>${title}</span><span class="sum">${summary}</span></summary>${body}</details>`;
 function pageHead(title, adds) {
   return `<div class="pagehead"><h1>${title}</h1><div class="row noprint">${adds.map(([table, label]) => `<button class="btn pri" data-addnew="${table}">➕ ${label}</button>`).join('')}</div></div>
     <div id="addbox"></div>`;
