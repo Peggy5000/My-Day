@@ -225,6 +225,7 @@ async function render() {
   openIds.forEach(id => document.getElementById(id)?.setAttribute('open', ''));
 }
 async function renderPage() { const f = { today: rToday, meds: rMeds, bp: rBp, meals: rMeals, contacts: rContacts, bills: rBills, appts: rAppts, todos: rTodos }[tab] || rToday; await f(); }
+function stripActions(sel) { $app.querySelectorAll(sel).forEach(el => el.remove()); }
 function on(sel, ev, fn) { $app.querySelectorAll(sel).forEach(el => el.addEventListener(ev, fn)); }
 
 // ---------- data ----------
@@ -332,7 +333,7 @@ function billCard(b) {
   const btns = st === 'check'
     ? `<button class="btn go" data-pay="${b.id}">Yes, it went through</button><button class="btn danger" data-prob="${b.id}">Something's wrong</button>`
     : !b.autopay ? `<button class="btn go" data-pay="${b.id}">I paid it</button>` : '';
-  return `<div class="card ${cls}"><div class="main">
+  return `<div class="card ${cls}" ${b.autopay ? 'data-autopaycard' : ''}><div class="main">
     <div class="t">${esc(b.name)} <span class="badge ${b.autopay ? 'auto' : 'man'}">${b.autopay ? 'Autopay' : 'Pay myself'}</span></div>
     <div class="s">${amt} · ${note}</div>
     ${b.how_to_pay && !b.autopay ? `<div class="s">How: ${esc(b.how_to_pay)}</div>` : ''}
@@ -520,7 +521,7 @@ async function rToday() {
     q(sb.from('bills').select('*').eq('active', true).order('next_due')),
     q(sb.from('todos').select('*').is('done_at', null).or(`due_date.is.null,due_date.lte.${t}`).order('due_date', { nullsFirst: false })),
     q(sb.from('todos').select('*').gte('done_at', localToUtc(t, '00:00')).order('done_at')),
-    q(sb.from('bp_readings').select('*').order('taken_at', { ascending: false }).limit(1)),
+    q(sb.from('bp_readings').select('*').gte('taken_at', localToUtc(t, '00:00')).order('taken_at')),
   ]);
   const meals = await q(sb.from('meals').select('*').eq('meal_date', t).order('eaten_at'));
   const supAll = await supplyList();
@@ -552,13 +553,25 @@ async function rToday() {
     <h2>💊 Medicine today</h2>
       ${doses.length ? doses.map(doseCard).join('') : '<p class="empty">No medicine scheduled.</p>'}
     <h2>❤️ Blood pressure</h2>
-    <div class="card ${bpToday ? 'done' : ''}"><div class="main">${bpToday
-      ? `<div class="t">Checked today: ${bp[0].systolic}/${bp[0].diastolic}</div><div class="s">at ${tsTime(bp[0].taken_at)} <button class="btn small ghost" data-unbp="${bp[0].id}">Undo</button></div>`
-      : `<div class="t">Not checked yet today</div>`}</div>
-      <button class="btn pri" id="gobp">Write it down</button></div>`;
+    ${bp.map(r => `<div class="card done"><div class="main"><div class="t">✔ ${r.systolic}/${r.diastolic}</div>
+      <div class="s">at ${tsTime(r.taken_at)}${r.note ? ' · ' + esc(r.note) : ''}</div></div>
+      <button class="btn small ghost" data-unbp="${r.id}">Undo</button></div>`).join('') || '<p class="empty">Not checked yet today.</p>'}
+    <div class="panel noprint"><h2 style="margin-top:0">${bp.length ? 'Write down another reading' : 'Write down a reading'}</h2>
+      <div class="bp-in">
+        <label class="f">Top number<input id="sys" type="number" inputmode="numeric" min="50" max="260" placeholder="120"></label>
+        <label class="f">Bottom number<input id="dia" type="number" inputmode="numeric" min="30" max="180" placeholder="80"></label>
+      </div>
+      <label class="f">Note (optional)<input id="bpn" type="text" placeholder="For example: felt dizzy"></label>
+      <button class="btn go" id="savebp">Save reading</button></div>`;
   wireDoses(); wireBills(bills); wireTodos(); wireMeals(); wireRefills();
   on('[data-unbp]', 'click', async e => { if (confirm('Undo this blood pressure reading?')) { await q(sb.from('bp_readings').delete().eq('id', Number(e.currentTarget.dataset.unbp))); render(); } });
-  document.getElementById('gobp').onclick = () => { tab = 'bp'; location.hash = 'bp'; drawTabs(); render(); };
+  document.getElementById('savebp').onclick = async () => {
+    const sys = Number(document.getElementById('sys').value), dia = Number(document.getElementById('dia').value);
+    if (!sys || !dia) return alert('Please fill in the top and bottom numbers.');
+    if (dia >= sys) return alert('The top number should be bigger than the bottom number. Please check them.');
+    await q(sb.from('bp_readings').insert({ systolic: sys, diastolic: dia, note: document.getElementById('bpn').value || null, recorded_by: me.email }));
+    toast(`Saved ${sys}/${dia}`); render();
+  };
 }
 
 async function rMeds() {
@@ -586,7 +599,8 @@ async function rMeds() {
     <h2>Last 7 days</h2><table><tr><th>Day</th><th>Doses</th></tr>${rows}</table>
     <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print this</button></p>
     ${familyEditor('medications', meds, MED_FIELDS, m => `<b>${esc(m.name)}</b> ${esc(m.dose || '')} · ${(m.times || []).map(x => fmtTime(x.slice(0,5))).join(', ')}${m.end_date ? ' · ' + courseNote(m) : ' · ongoing'}${m.active ? '' : ' (stopped)'}`)}`;
-  wireDoses(); wireRefills(); wireEditor('medications', meds, MED_FIELDS); wireAddNew({ medications: MED_FIELDS });
+  stripActions('[data-take],[data-skip],[data-undo],[data-calleddoc],[data-ordered],[data-picked],[data-unorder],[data-uncalled],[data-unrefill]');
+  wireEditor('medications', meds, MED_FIELDS); wireAddNew({ medications: MED_FIELDS });
 }
 
 async function rBp() {
@@ -594,29 +608,14 @@ async function rBp() {
   const high = r => r.systolic >= 140 || r.diastolic >= 90;
   const low = r => r.systolic < 90 || r.diastolic < 60;
   $app.innerHTML = `<h1>❤️ Blood Pressure</h1>
-    <div class="panel noprint"><h2 style="margin-top:0">Write down a new reading</h2>
-      <div class="bp-in">
-        <label class="f">Top number<input id="sys" type="number" inputmode="numeric" min="50" max="260" placeholder="120"></label>
-        <label class="f">Bottom number<input id="dia" type="number" inputmode="numeric" min="30" max="180" placeholder="80"></label>
-      </div>
-      <label class="f">Note (optional)<input id="bpn" type="text" placeholder="For example: felt dizzy"></label>
-      <button class="btn go" id="savebp">Save reading</button></div>
-    ${list[0] && tsDate(list[0].taken_at) === today() ? `<div class="card done"><div class="main"><div class="t">✔ Saved ${list[0].systolic}/${list[0].diastolic}</div><div class="s">today at ${tsTime(list[0].taken_at)}</div></div>
-      <button class="btn ghost" data-delbp="${list[0].id}">Undo</button></div>` : ''}
+    <p class="muted">New readings are written down on the Today page.</p>
     <h2>Last 30 days</h2>${bpChart(list)}
     <h2>All readings</h2>
     <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print for the doctor</button></p>
     <table><tr><th>When</th><th>Reading</th><th>Note</th><th class="noprint"></th></tr>
     ${list.map((r, i) => `<tr><td>${fmtTs(r.taken_at)}</td><td class="bp-big" style="font-size:1rem;color:${high(r) ? 'var(--red)' : low(r) ? 'var(--amber)' : 'inherit'}">${r.systolic}/${r.diastolic}</td>
-      <td>${esc(r.note || '')}</td><td class="noprint">${i === 0 && tsDate(r.taken_at) === today() ? `<button class="btn small ghost" data-delbp="${r.id}">Undo</button>` : `<button class="btn small danger" data-delbp="${r.id}">Delete</button>`}</td></tr>`).join('')}</table>
+      <td>${esc(r.note || '')}</td><td class="noprint"><button class="btn small danger" data-delbp="${r.id}">Delete</button></td></tr>`).join('')}</table>
     <p class="muted">Readings above 140/90 are shown in red and below 90/60 in amber.</p>`;
-  document.getElementById('savebp').onclick = async () => {
-    const sys = Number(document.getElementById('sys').value), dia = Number(document.getElementById('dia').value);
-    if (!sys || !dia) return alert('Please fill in the top and bottom numbers.');
-    if (dia >= sys) return alert('The top number should be bigger than the bottom number. Please check them.');
-    await q(sb.from('bp_readings').insert({ systolic: sys, diastolic: dia, note: document.getElementById('bpn').value || null, recorded_by: me.email }));
-    toast(`Saved ${sys}/${dia}`); render();
-  };
   on('[data-delbp]', 'click', async e => { if (confirm('Remove this reading?')) { await q(sb.from('bp_readings').delete().eq('id', Number(e.currentTarget.dataset.delbp))); render(); } });
 }
 function bpChart(list) {
@@ -649,7 +648,7 @@ async function rBills() {
     ${pays.length ? `<table><tr><th>Bill</th><th>For due date</th><th>Result</th><th>Amount</th><th>Marked</th></tr>${pays.map(p => `<tr><td>${esc(p.bills?.name)}</td><td>${fmtShortDate(p.due_date)}</td>
       <td>${p.status === 'paid' ? '<span class="ok">Paid ✔</span>' : `<b style="color:var(--red)">Problem</b> ${esc(p.note || '')}`}</td><td>${p.amount != null ? money(p.amount) : ''}</td><td>${fmtTs(p.recorded_at)}${latestPay[p.bill_id] === p.id ? ` <button class="btn small ghost noprint" data-undopay="${p.id}">Undo</button>` : ''}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing marked yet.</p>'}
     ${familyEditor('bills', bills, BILL_FIELDS, b => `<b>${esc(b.name)}</b> ${b.fixed_amount ? money(b.amount) : 'varies'} · ${b.autopay ? 'autopay' : 'pays herself'} · ${b.frequency} · next ${fmtShortDate(b.next_due)}${b.active ? '' : ' (off)'}`)}`;
-  wireBills(bills); wireEditor('bills', bills, BILL_FIELDS); wireAddNew({ bills: BILL_FIELDS });
+  stripActions('[data-autopaycard] [data-pay],[data-autopaycard] [data-prob]'); wireBills(bills); wireEditor('bills', bills, BILL_FIELDS); wireAddNew({ bills: BILL_FIELDS });
 }
 
 async function rAppts() {
@@ -730,7 +729,7 @@ async function rMeals() {
     <h2>Today</h2>${mealsToday(all.filter(m => m.meal_date === t))}
     <h2>Last 7 days</h2><table><tr><th>Day</th>${MEALS.map(([, , l]) => `<th>${l}</th>`).join('')}</tr>${rows}</table>
     <p class="noprint"><button class="btn ghost" onclick="print()">🖨 Print this</button></p>`;
-  wireMeals();
+  stripActions('[data-addmeal],[data-delmeal]');
 }
 
 // ---------- contacts ----------
